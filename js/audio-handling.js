@@ -349,6 +349,64 @@ function playPrepare(ac) {
   }
   return ac._playP;
 }
+/* Slows or speeds a recording without changing its pitch. The sound is cut into overlapping grains of about 43ms. Each grain is taken from the recording at the pace asked for, moved by up to a
+   quarter of a grain to where it best carries on from the grain before it (so the waves join without a step), faded with a Hann window, and laid down half a grain after the last. It is
+   stateful: it takes the recording's blocks one after another, so the joins between blocks are exact, and it gives back the stretched sound for each. Written for this app, with no library.
+   rate is how much of the recording goes by in one second of sound (0.5 is half speed); at is the recording's frame the first grain starts on. */
+class TimeStretch {
+  constructor(sr, nch, rate, at) {
+    const N = Math.max(512, 1 << Math.round(Math.log2(sr * 0.043)));
+    this.sr = sr; this.nch = nch; this.rate = rate; this.N = N; this.H = N >> 1; this.T = this.H >> 1; this.D = sr >= 32000 ? 4 : 2;
+    this.win = new Float32Array(N); for (let i = 0; i < N; i++) this.win[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / N));
+    this.at0 = at; this.pos = at; this.base = at; this.buf = []; this.len = 0; this.last = -1; this.emitted = 0;
+    this.ov = []; for (let c = 0; c < nch; c++) { this.buf.push(new Float32Array(0)); this.ov.push(new Float32Array(this.H)); }
+    this.tpl = new Float32Array(this.H / this.D | 0);
+  }
+  /* where, from lo to hi, the grain that carries on from the last one fits best: the wave there is compared with the wave the last grain was heading into (the template), first on a thin
+     copy of the sound (every D-th sample, averaged) and then, around the best place, on the sound itself */
+  pick(tp, nr, lo, hi) {
+    const { H, D, mono, dm, dq, tpl } = this, Hd = tpl.length;
+    for (let j = 0; j < Hd; j++) { let a = 0; for (let d = 0; d < D; d++) a += mono[tp + D * j + d]; tpl[j] = a / D; }
+    const score = m => { let dot = 0; for (let j = 0; j < Hd; j++) dot += tpl[j] * dm[m + j]; return dot / Math.sqrt(dq[m + Hd] - dq[m] + 1e-9); };
+    const mLo = Math.ceil(lo / D), mHi = Math.floor(hi / D); if (mHi < mLo) return clamp(nr, lo, hi);
+    const mN = clamp(Math.round(nr / D), mLo, mHi); let bm = mN, best = score(mN);          // the nominal place first, so it wins a tie (silence)
+    for (let m = mLo; m <= mHi; m++) { if (m === mN) continue; const v = score(m); if (v > best) { best = v; bm = m; } }
+    const x0 = clamp(bm * D, lo, hi); let bx = x0, bs = -Infinity;
+    for (let x = Math.max(lo, x0 - D); x <= Math.min(hi, x0 + D); x++) { let dot = 0, e = 0; for (let j = 0; j < H; j++) { const v = mono[x + j]; dot += mono[tp + j] * v; e += v * v; } const v = dot / Math.sqrt(e + 1e-9); if (x === x0 ? v >= bs : v > bs) { bs = v; bx = x; } }
+    return bx;
+  }
+  /* takes the next block of the recording (chans, one array a channel; final: it is the last) and gives the stretched sound it makes possible, an array a channel. Some of the end of each block is
+     kept for the next call, so a call may give a little less or more than the pace suggests; over a whole recording it adds up exactly */
+  run(chans, final) {
+    const { N, H, T, D, nch, rate } = this, add = chans[0].length, pad = final ? N + 2 * T + 2 * D : 0, L = this.len + add + pad, endAbs = this.base + this.len + add;
+    const outTotal = final ? Math.floor((endAbs - this.at0) / rate) : 0;
+    const buf = this.buf.map((b, c) => { const x = new Float32Array(L); x.set(b.subarray(0, this.len)); x.set(chans[Math.min(c, chans.length - 1)], this.len); return x; });
+    const mono = this.mono = new Float32Array(L); for (let c = 0; c < nch; c++) { const x = buf[c]; for (let i = 0; i < L; i++) mono[i] += x[i]; } if (nch > 1) for (let i = 0; i < L; i++) mono[i] /= nch;
+    const nd = Math.floor(L / D), dm = this.dm = new Float32Array(nd), dq = this.dq = new Float64Array(nd + 1);
+    for (let j = 0; j < nd; j++) { let a = 0; for (let d = 0; d < D; d++) a += mono[D * j + d]; a /= D; dm[j] = a; dq[j + 1] = dq[j] + a * a; }
+    const chunks = []; for (let c = 0; c < nch; c++) chunks.push([]);
+    for (;;) {
+      if (final && this.emitted >= outTotal) break;
+      const nr = Math.round(this.pos) - this.base; if (nr + T + N > L) break;          // not enough of the recording ahead yet
+      let cs; const first = this.last < 0;
+      if (first) cs = Math.max(0, nr); else cs = this.pick(this.last - this.base + H, nr, Math.max(0, nr - T), nr + T);
+      for (let c = 0; c < nch; c++) {
+        const x = buf[c], ov = this.ov[c], o = new Float32Array(H), w = this.win;
+        if (first) for (let i = 0; i < H; i++) o[i] = x[cs + i]; else for (let i = 0; i < H; i++) o[i] = ov[i] + x[cs + i] * w[i];          // the very first half goes out as it is, so the sound starts at once
+        for (let i = 0; i < H; i++) ov[i] = x[cs + H + i] * w[H + i];
+        chunks[c].push(o);
+      }
+      this.last = this.base + cs; this.pos += H * rate; this.emitted += H;
+    }
+    let n = chunks[0].length * H; if (final) n = Math.max(0, n - Math.max(0, this.emitted - outTotal));
+    const out = chunks.map(list => { const o = new Float32Array(n); for (let k = 0; k < list.length && k * H < n; k++) o.set(list[k].subarray(0, Math.min(H, n - k * H)), k * H); return o; });
+    if (!final) {          // the part of the recording the next grain can still reach is kept (aligned to the thin copy)
+      let keep = Math.max(0, Math.min(this.last - this.base + H, Math.round(this.pos) - this.base - T)); keep -= keep % D;
+      this.buf = buf.map(b => b.slice(keep, L)); this.base += keep; this.len = L - keep;
+    }
+    return out;
+  }
+}
 /* plays a recording from a frame. s is the recording: { sr, ch, frames, get(at, n) gives { chans } }. Blocks of ten seconds are fetched a little ahead of the playhead and handed to the player,
    which copies them out one after another, so the joins are exact. (Starting one buffer after another on a timetable was tried first: Safari did not keep them on their frames.)
    opt.init: what the player is told before the first sound (see its cmd); opt.taps: two more outputs, the sound after the volume (1) and after the filters (2); opt.ease: the first sound is eased in; opt.meter: the player sends back what it puts out, for the level meter */
@@ -356,14 +414,17 @@ async function soundPlay(ac, s, from, dest, opt = {}) {
   const sr = s.sr, CH = opt.chunk || 10 * sr, ahead = (opt.ahead || 20) * sr, end = Math.min(s.frames, opt.end || s.frames); from = clamp(Math.floor(from), 0, end);
   if (!(await playPrepare(ac))) throw new Error('The player could not start in this browser.');
   const node = new AudioWorkletNode(ac, 'glisscore-player', { numberOfInputs: 0, numberOfOutputs: opt.taps ? 3 : 1, outputChannelCount: opt.taps ? [s.ch, s.ch, s.ch] : [s.ch], processorOptions: { echo: !!opt.echo, ease: !!opt.ease, meter: !!opt.meter, init: opt.init || null } }), heard = [];
-  let next = from, sent = 0, got = 0, st = { played: 0, at: 0, started: -1, gaps: 0, ended: false }, stopped = false, busy = false, again = false, gen = 0, hold = false, quick = !!opt.quick, timer = null, onGot = null, onCut = null, onFirst = null, wave = null;
+  let rate = opt.rate || 1, warped = rate !== 1, stx = null, segs = [{ o: 0, s: from, r: rate }], next = from, sent = 0, got = 0, st = { played: 0, at: 0, started: -1, gaps: 0, ended: false }, stopped = false, busy = false, again = false, gen = 0, hold = false, quick = !!opt.quick, timer = null, onGot = null, onCut = null, onFirst = null, wave = null;
   /* the first block after a start or a change is a short one, so the sound comes at once; a change of setting (refresh) makes any block still on its way out of date, and it is dropped.
      For a moment after it (2.5s) only three seconds are kept ready, a second at a time, and after that the blocks grow with what is already waiting (up to ten seconds, twenty ahead),
      so the store is never busy for long on one block while a slider is still moving: the next change finds it free */
   const grow = !opt.chunk; let calm = performance.now() + 2500;
+  /* playback speed: the sound sent to the player is the recording stretched to the pace asked for (the player sees ordinary sound), so frames played and sent are counted in sound, and segs maps a frame of
+     sound back to the recording's frame it came from: from sound frame o, the recording is at s + (o - o0) * r. At normal speed (never changed) all of this is skipped and nothing differs from before */
+  const srcAt = o => { let g = segs[0]; for (const x of segs) if (x.o <= o) g = x; return g.s + (o - g.o) * g.r; };
   const fill = async () => {
     if (stopped || hold) return; if (busy) { again = true; return; } busy = true;
-    try { while (!stopped && next < end && sent - st.played < (grow && performance.now() < calm ? Math.min(ahead, 3 * sr) : ahead)) { const g = gen, at = next, r = await s.get(at, Math.min(quick || (grow && performance.now() < calm) ? Math.min(CH, sr) : grow ? clamp(sent - st.played, sr, CH) : CH, end - at)), n = r.chans[0].length; if (stopped || !n || g !== gen || hold) break; quick = false; next = at + n; sent += n; node.port.postMessage({ chans: r.chans, end: next >= end }, r.chans.map(x => x.buffer)); if (onFirst) { onFirst(); onFirst = null; } } }
+    try { while (!stopped && next < end && sent - st.played < (grow && performance.now() < calm ? Math.min(ahead, 3 * sr) : ahead)) { const g = gen, at = next, r = await s.get(at, Math.min(rate !== 1 ? 2 * sr : Infinity, quick || (grow && performance.now() < calm) ? Math.min(CH, sr) : grow ? clamp(sent - st.played, sr, CH) : CH, end - at)), n = r.chans[0].length; if (stopped || !n || g !== gen || hold) break; quick = false; next = at + n; let out = r.chans; if (rate !== 1) { if (!stx) stx = new TimeStretch(sr, s.ch, rate, at); out = stx.run(r.chans, next >= end); while (segs.length > 2 && segs[1].o <= st.played) segs.shift(); if (!out[0].length && next < end) continue; } sent += out[0].length; node.port.postMessage({ chans: out, end: next >= end }, out.map(x => x.buffer)); if (onFirst) { onFirst(); onFirst = null; } } }
     finally { busy = false; if (again) { again = false; fill(); } }
   };
   const settle = async () => { const t0 = performance.now(); while ((busy || got < sent) && performance.now() - t0 < 3000) await new Promise(r => { onGot = r; setTimeout(r, 100); }); };          // everything asked for is in the player's hands
@@ -372,13 +433,16 @@ async function soundPlay(ac, s, from, dest, opt = {}) {
   if (opt.once) await settle();          // an offline render starts right after
   else timer = setInterval(fill, 500);
   return { sr, get startFrame() { return st.started; }, heard: () => heard, gaps: () => st.gaps, ended: () => st.ended,
-    frame: () => st.started < 0 ? from : clamp(from + st.played + (st.ended ? 0 : Math.max(0, Math.round(ac.currentTime * sr) - st.at)), from, from + sent),
+    frame: () => { if (!warped) return st.started < 0 ? from : clamp(from + st.played + (st.ended ? 0 : Math.max(0, Math.round(ac.currentTime * sr) - st.at)), from, from + sent); return st.started < 0 ? from : clamp(Math.round(srcAt(Math.min(st.played + (st.ended ? 0 : Math.max(0, Math.round(ac.currentTime * sr) - st.at)), sent))), from, end); },
+    /* the pace of the sound: 1 is normal, 0.5 half speed. What plays carries on for a moment, then the sound at the new pace takes over, from the same place in the recording, with the usual short crossfade */
+    async speed(r, keep) { if (stopped || r === rate) return -1; rate = r; warped = true; return this.refresh(keep, Math.max(2048, Math.round(sr * 0.045))); },
+    get rate() { return rate; },
     post(m) { if (!stopped) { try { node.port.postMessage({ set: m }); } catch (e) {} } },          // the tools, to the player
     tap(i, to) { node.connect(to, i); }, wave: () => wave,          // opt.meter: the last 2048 samples put out, for the level meter
     /* the sound changed (the store's tools were set, or another recording in memory took over): what plays carries on for a quarter of a second (or the given number of frames), then the new sound takes over. Gives the frame where it does */
-    async refresh(keepNow) {
-      if (stopped) return -1; gen++; hold = true; const cut = await new Promise(res => { onCut = res; node.port.postMessage({ flush: true, keep: keepNow != null ? keepNow : opt.keep != null ? opt.keep : Math.round(sr / 4), fade: opt.fade != null ? opt.fade : 1024 }); }); onCut = null;
-      sent = got = cut; next = Math.min(end, from + cut); quick = !!opt.quick; calm = performance.now() + 2500; hold = false; const at = next; if (opt.once) { await fill(); await settle(); } else { await new Promise(res => { onFirst = res; setTimeout(res, 3000); fill(); }); }          // back as soon as the first new block is with the player
+    async refresh(keepNow, fadeNow) {
+      if (stopped) return -1; gen++; hold = true; const cut = await new Promise(res => { onCut = res; node.port.postMessage({ flush: true, keep: keepNow != null ? keepNow : opt.keep != null ? opt.keep : Math.round(sr / 4), fade: fadeNow != null ? fadeNow : opt.fade != null ? opt.fade : 1024 }); }); onCut = null;
+      sent = got = cut; stx = null; next = Math.min(end, warped ? Math.round(srcAt(cut)) : from + cut); if (warped) { while (segs.length && segs[segs.length - 1].o >= cut) segs.pop(); segs.push({ o: cut, s: next, r: rate }); if (!segs.length) segs.push({ o: 0, s: from, r: rate }); } quick = !!opt.quick; calm = performance.now() + 2500; hold = false; const at = next; if (opt.once) { await fill(); await settle(); } else { await new Promise(res => { onFirst = res; setTimeout(res, 3000); fill(); }); }          // back as soon as the first new block is with the player
       return at;
     },
     stop() { stopped = true; clearInterval(timer); try { node.port.postMessage({ stop: true }); } catch (e) {} try { node.disconnect(); } catch (e) {} } };
@@ -663,6 +727,7 @@ function cutBuffer(buf, frames) {
   return out;
 }
 async function loadAudio(file) {
+  Transport.setRate(1);          // new sound starts at normal speed
   const mine = ++loadSeq, live = () => { if (mine !== loadSeq) throw STALE; };
   setBusy('Listening…', 'audio', file.name, 0);
   try {

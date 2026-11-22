@@ -236,7 +236,7 @@ html *,html ::before,html ::after{line-height:round(calc(var(--lh) * 1em),1px)}
 .spacer{flex:1}
 .info{color:var(--muted);font-size:var(--type-body)}
 .transport .info{margin-left:auto}          /* the spread label is always on the right, also when it has a row of its own */
-.info .si{display:inline-grid;justify-items:end;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}          /* the label and, invisibly, the longest one share a cell, so the box never changes width */
+.info .si{display:inline-grid;justify-items:end;text-align:right;white-space:nowrap;font-size:var(--type-small);font-weight:600;font-variant-numeric:tabular-nums}          /* the label and, invisibly, the longest one share a cell, so the box never changes width */
 .info .si>span,#spreadMax>span{grid-area:1/1}
 #spreadMax{display:grid;visibility:hidden}
 .transport[data-info=mid] .si .p{display:none}          /* a narrow row drops "Spread ", then the rest but the pages */
@@ -545,6 +545,17 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 .sys-bar button[aria-pressed=true],.stage-strip button[aria-pressed=true],.sys-nav button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 .stage-wrap.sys-stack .sys-bar svg{transform:rotate(90deg)}
 /* the preset strip: one vertical glass strip at the top right (the current preset, a divider, Detect this page again); hovering or tapping the preset icon unfolds the four presets sideways from it */
+/* Playback speed: the gauge sits in the strip and shows its value once the speed is not 1×; the four choices are a glass column above it (a sibling of the strip, so its blur sees the picture, not the strip), opened by hover or tap like View's */
+.stage-strip button.spd-btn{display:flex;gap:var(--gap-snug);align-items:center;justify-content:center;width:calc(var(--icon-s) + var(--gap-snug) + 5ch + var(--gap-snug) + var(--gap-sub));font-variant-numeric:tabular-nums}          /* one width at every speed (and with the value hidden), so the strip never changes size and the picture never refits when the speed does */
+.stage-strip button.spd-btn.on{padding:0 var(--gap-snug) 0 var(--gap-sub);justify-content:flex-start}
+.spd-btn .spd-val{min-width:5ch;text-align:left}
+.spd-btn .spd-val[hidden]{display:none}
+.spd-fly{flex-direction:column;height:auto;right:auto;bottom:auto;opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--ae-quick) var(--ease-out),visibility 0s var(--ae-quick)}
+.spd-fly.row{flex-direction:row}
+.spd-fly.open{opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}
+.spd-fly button.txt{width:calc(var(--w-glass) * 1.7);height:calc(var(--fs) - 2 * var(--gap-snug));padding:0}
+.app.fs:not(.fs-active) .spd-fly{opacity:0;visibility:hidden;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.spd-fly{transition:none}}
 .sys-tools{position:absolute;top:var(--fsm);right:var(--fsm);z-index:6}
 .sys-tools[hidden]{display:none}
 .sys-tools .sp-col{position:static;flex-direction:column;height:auto;width:auto}

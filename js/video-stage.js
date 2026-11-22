@@ -4,15 +4,28 @@
    ==================================================================== */
 let fadeLookAt = NaN;          // the time you last scrubbed to, or where playback ended: the paused preview shows the fade under the playhead there, and the full picture anywhere else
 const Transport = {
-  playing: false, t0: 0, off: 0, src: null,
+  playing: false, t0: 0, off: 0, src: null, rate: 1,          // rate: the playback speed (1 is normal); it is only for the preview, and the export never reads it
   now() {
     if (!this.playing) return S.time;
     if (S.audio) {          // the player's own count of frames played, and the clock once it has played to its end (the video can run on past the sound)
       const h = this.dh, ct = actx.currentTime;
-      if (h) { const t = h.frame() / h.sr; if (h.ended()) { if (!this.endAt) this.endAt = { ct, t }; return this.endAt.t + (ct - this.endAt.ct); } return t; }
-      return this.off < 0 ? Math.min(0, this.off + (ct - this.t0)) : this.off;          // before the first sound is ready, or while waiting for the audio to begin
+      if (h) { const t = h.frame() / h.sr; if (h.ended()) { if (!this.endAt) this.endAt = { ct, t }; return this.endAt.t + (ct - this.endAt.ct) * this.rate; } return t; }
+      return this.off < 0 ? Math.min(0, this.off + (ct - this.t0) * this.rate) : this.off;          // before the first sound is ready, or while waiting for the audio to begin
     }
-    return this.off + (performance.now() - this.t0) / 1000;
+    return this.off + (performance.now() - this.t0) / 1000 * this.rate;
+  },
+  /* the playback speed. While it plays, the clock carries on from the same moment; with sound, the player moves to the new pace from the same place in the recording (a short crossfade, no gap), and
+     the clock follows the player. Nothing else reads it: the export always runs at normal speed */
+  setRate(r) {
+    if (r === this.rate) return;
+    if (this.playing) {
+      const t = this.now();
+      if (!S.audio) { this.off = t; this.t0 = performance.now(); }
+      else if (!this.dh) { this.off = this.off < 0 ? t : this.off; this.t0 = actx.currentTime; }
+      else if (this.dh.ended()) this.endAt = { ct: actx.currentTime, t };
+      else this.dh.speed(r, Math.round(this.dh.sr * 0.15)).catch(e => { if (e !== STALE) dbg('Playback speed failed: ' + (e && e.message || e)); });
+    }
+    this.rate = r; speedUI();
   },
   async play() {
     if (this.playing || !S.pdf) return;
@@ -34,11 +47,11 @@ const Transport = {
   async soundStart(ac, t) {
     const tok = this.tok = (this.tok || 0) + 1; this.dh = null; this.endAt = null;
     try {
-      if (t < 0) { await new Promise(r => setTimeout(r, -t * 1000)); if (this.tok !== tok) return; t = 0; }
-      const v = this.lvl = soundFadeAt(t) * audioGain(), o = { ease: true, init: Object.assign({ gain: v, now: true }, limOn(soundSet()) ? { lim: { on: true, ceil: LIM_CEIL - LIM_GUARD, tp: TP_H } } : {}) };          // a loudness target with the limiter on: the sound goes through the limiter on its way out
+      if (t < 0) { await new Promise(r => setTimeout(r, -t * 1000 / this.rate)); if (this.tok !== tok) return; t = 0; }
+      const v = this.lvl = soundFadeAt(t) * audioGain(), o = { ease: true, rate: this.rate, init: Object.assign({ gain: v, now: true }, limOn(soundSet()) ? { lim: { on: true, ceil: LIM_CEIL - LIM_GUARD, tp: TP_H } } : {}) };          // a loudness target with the limiter on: the sound goes through the limiter on its way out
       let h; if (S.audio.disk) { DISK.fxUse(soundSet().fx); h = await DISK.play(ac, Math.floor(t * S.audio.sr), this.src, Object.assign({ fx: true }, o)); } else h = await soundPlay(ac, memSound(ac, outBuf()), Math.floor(t * ac.sampleRate), this.src, o);
       if (this.tok !== tok) { h.stop(); return; }
-      this.dh = h;
+      this.dh = h; if (h.rate !== this.rate) h.speed(this.rate, Math.round(h.sr * 0.15)).catch(() => {});          // the speed was changed while the player was starting
     } catch (e) { if (this.tok === tok && e !== STALE) { console.error(e); this.pause(); toast(tx('ae.playfail') + ' ' + (e && e.message || ''), 'long'); } }
   },
   pause() {
@@ -66,6 +79,39 @@ const Transport = {
 function updatePlayIcon() {
   $('#playIcon').innerHTML = Transport.playing ? '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>' : '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>';
   $('#bPlay').setAttribute('aria-label', Transport.playing ? 'Pause' : 'Play');
+}
+
+/* Playback speed: the gauge in the floating strip and the glass column of four choices above it (opened by hover or tap, like View's). The value shows on the gauge, with the pressed look, once the speed is not 1× */
+const SPEEDS = [0.5, 0.75, 1, 1.25];
+function speedUI() {
+  const r = Transport.rate, on = r !== 1, b = $('#spdBtn'), v = $('#spdVal'), name = 'Playback speed' + (on ? ': ' + r + '×' : '');
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.setAttribute('aria-label', name); b.title = name; v.hidden = !on; v.textContent = r + '×';
+  document.querySelectorAll('#spdFly button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.rate === r ? 'true' : 'false'));
+  try { layoutStage(); } catch (e) {}          // the strip is wider while the value shows
+}
+function speedBind() {
+  const btn = $('#spdBtn'), fly = $('#spdFly'), wrap = $('#stageWrap'); let t = 0, mouse = false;
+  const place = () => {          // centered over the gauge, just above the strip (measured from the box the column is placed in, border and all)
+    const op = fly.offsetParent || wrap, w = op.getBoundingClientRect(), ox = w.left + op.clientLeft, oy = w.top + op.clientTop, ow = op.clientWidth, oh = op.clientHeight, s = $('#stageStrip').getBoundingClientRect(), b = btn.getBoundingClientRect(), gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap-tight')) || 4;
+    fly.classList.remove('row'); fly.style.top = 'auto'; fly.style.bottom = (oy + oh - s.top + gap) + 'px';
+    const above = s.top - oy - gap; if (fly.offsetHeight > above) fly.classList.add('row');          // in a short window there is no height for a column above the strip: the four choices go side by side, and below the strip when even a row does not fit above it
+    if (fly.offsetHeight > above && oy + oh - s.bottom - gap >= fly.offsetHeight) { fly.style.bottom = 'auto'; fly.style.top = (s.bottom - oy + gap) + 'px'; }
+    const fw = fly.getBoundingClientRect().width; fly.style.left = clamp(b.left + b.width / 2 - ox - fw / 2, 0, Math.max(0, ow - fw)) + 'px';
+  };
+  const open = on => { clearTimeout(t); if (on) place(); fly.classList.toggle('open', on); btn.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+  const near = [btn, fly];
+  near.forEach(el => { el.addEventListener('pointerenter', e => { mouse = e.pointerType === 'mouse'; if (mouse) open(true); }); el.addEventListener('pointerleave', () => { if (fly.classList.contains('open')) { clearTimeout(t); t = setTimeout(() => open(false), 150); } }); });
+  const items = () => [...fly.querySelectorAll('button')];
+  btn.addEventListener('click', e => {
+    if (mouse && e.detail && fly.classList.contains('open') && btn.matches(':hover')) return;
+    const on = !fly.classList.contains('open'); open(on);
+    if (on && !e.detail) (items().find(b => b.getAttribute('aria-pressed') === 'true') || items()[0]).focus();          // opened from the keyboard: focus moves in, and the arrows step along
+  });
+  fly.addEventListener('keydown', e => { const k = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0, g = items(), i = g.indexOf(document.activeElement); if (k && i >= 0) { e.preventDefault(); g[(i + k + g.length) % g.length].focus(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && fly.classList.contains('open')) { e.preventDefault(); e.stopPropagation(); open(false); if (fly.contains(document.activeElement)) btn.focus(); } }, true);
+  fly.addEventListener('focusout', e => { if (fly.classList.contains('open') && !fly.contains(e.relatedTarget) && e.relatedTarget !== btn) open(false); });
+  items().forEach(b => b.addEventListener('click', e => { Transport.setRate(+b.dataset.rate); if (mouse && e.detail) return; open(false); btn.focus(); }));          // under the mouse the choices stay, so another can be tried at once; they fold on moving away
+  speedUI();
 }
 
 /* Tap-to-set: press T at the moment a page should turn */

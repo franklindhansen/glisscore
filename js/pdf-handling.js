@@ -913,7 +913,7 @@ function askPdfPassword(name, wrong, restricted) {
   });
 }
 async function loadPdf(file) {
-  peClearStatus();
+  peClearStatus(); Transport.setRate(1);          // a new score starts at normal speed
   const token = ++loadToken;
   setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, ''));
   try {
