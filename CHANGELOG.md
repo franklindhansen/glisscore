@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.44
+
+Play the video at a different speed from the floating controls. The sound keeps its pitch, and the export is unchanged.
+
 ## 1.2.43
 
 A wrong password now shows its message over the prompt, and the field shakes. The prompt no longer grows when it appears.
