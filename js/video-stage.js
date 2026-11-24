@@ -842,7 +842,7 @@ TL.sc = document.createElement('canvas'); TL.sctx = TL.sc.getContext('2d');
 
 function readColors() {
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg'), paper: g('--paper'), paperWait: g('--paper-wait'), thumbEdge: g('--thumb-edge'), gripTurn: g('--grip-on-turn'), gripCred: g('--grip-on-cred'), shadeGlass: g('--tl-shade-glass') };
+  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg'), paper: g('--paper'), paperWait: g('--paper-wait'), thumbEdge: g('--thumb-edge'), gripTurn: g('--grip-on-turn'), gripCred: g('--grip-on-cred'), shadeGlass: g('--tl-shade-glass'), accentInk: g('--accent-ink') };
   TL.staticDirty = true;
   aeColorsChanged();          // the editors' pictures are drawn again in the new theme, in the same frame
   peColorsChanged();
@@ -851,8 +851,8 @@ function readColors() {
    dragged outward. While a handle is being dragged the axis is frozen, so the handle follows the pointer. */
 const TL_ROOM = 36;
 const TL_PAD = 8, TL_TXT = 31;          // a page block: the same space above its picture and below its time line, and the height of the two text lines with the space between (6 + 15 + 10)
-const tlLo = () => TL.drag && TL.drag.kind === 'trim' ? TL.drag.lo : TL.hold ? Math.min(TL.hold.lo, Math.min(S.vStart, 0)) : Math.min(S.vStart, 0);
-const tlHi = () => TL.drag && TL.drag.kind === 'trim' ? TL.drag.hi : TL.hold ? Math.max(TL.hold.hi, vEnd(), S.audio ? S.audio.duration : 0) : Math.max(vEnd(), S.audio ? S.audio.duration : 0);
+const tlLo = () => TL.drag && (TL.drag.kind === 'trim' || TL.drag.kind === 'seam') ? TL.drag.lo : TL.hold ? Math.min(TL.hold.lo, Math.min(S.vStart, 0)) : Math.min(S.vStart, 0);
+const tlHi = () => TL.drag && TL.drag.kind === 'seam' ? Math.max(TL.drag.hi, vEnd(), S.audio ? S.audio.duration : 0) : TL.drag && TL.drag.kind === 'trim' ? TL.drag.hi : TL.hold ? Math.max(TL.hold.hi, vEnd(), S.audio ? S.audio.duration : 0) : Math.max(vEnd(), S.audio ? S.audio.duration : 0);
 const tlInnerWidth = () => Math.max(TL.vw + (TL.hold ? TL.hold.pad || 0 : 0), Math.ceil(2 * TL_ROOM + (tlHi() - tlLo()) * S.pxPerSec - 1e-6));          // while a glide runs, a zoomed-out axis (narrower than the window) keeps the scroll room the glide needs to travel
 const t2x = t => TL_ROOM + (t - tlLo()) * S.pxPerSec - TL.scroller.scrollLeft;
 const x2t = x => (x + TL.scroller.scrollLeft - TL_ROOM) / S.pxPerSec + tlLo();
@@ -960,18 +960,45 @@ function tlMark(c, x, cy, w, h, sc, col, grip) {
 }
 /* a grip that trims (the video's start and end brackets): a line from the ruler to the bottom of the lowest lane, and a tab in the ruler on the side it holds (dir 1: a start, the tab after the line; -1: an end, before it) */
 const TL_GRIP = { w: 8, h: 14 };
-function tlGrip(c, x, dir, sc, hot, bottom, top = 0, tabCy = TL.rulerH / 2) {          // top and tabCy: a grip that holds a lane of its own (a seam's) runs from its top, with its tab at tabCy
-  const tw = TL_GRIP.w * sc, th = TL_GRIP.h * sc;
+function tlGrip(c, x, dir, sc, hot, bottom) {
+  const tw = TL_GRIP.w * sc, th = TL_GRIP.h * sc, tabCy = TL.rulerH / 2;
   c.save(); c.fillStyle = TL.C.accent; if (hot) tlGlow(c, TL.C.accent, sc);
-  c.fillRect(x - 1, top, 2, bottom - top);
+  c.fillRect(x - 1, 0, 2, bottom);
   roundRect(c, dir > 0 ? x + 2 : x - 2 - tw, tabCy - th / 2, tw, th, cvNum('--r-mark') * sc); c.fill(); c.restore();
   return tw;
+}
+/* A part's edge handle (its start and its end), on the audio lane and on the Audio Editor's waveform: a slim rounded bar in the accent color just inside the block's outer edge, with three dots stacked and centered both ways.
+   It shows when pointed at or held, and glows when held. It is not the trim marker's grip (tlGrip). x: the block's edge; dir 1 for a start (the bar after the edge), -1 for an end (before it); top and bot: the lane's own top and bottom. */
+const TL_BAR = { w: 8, inset: 3, dot: 1.4, step: 5, zone: 9.5 };          // the handle's width, its space inside the block's edge and above and below it, a dot's radius, the dots' spacing, and how far from the edge a pointer takes it (px)
+const TL_SNAP = 6;          // how close (px) an edge, or a trim bracket, sticks to full length or to the audio's own start and end
+const TL_SPACE = { dots: [0.1, 6], line: 2, stripe: 7 };          // space's dotted center line (dash and gap, width), and the gap between the stripes that mark a cut (px)
+function tlEdgeBar(c, x, dir, top, bot, sc) {
+  const w = TL_BAR.w, x0 = dir > 0 ? x + TL_BAR.inset : x - TL_BAR.inset - w, y0 = top + TL_BAR.inset, h = Math.max(w, bot - top - 2 * TL_BAR.inset), cx = x0 + w / 2, cy = y0 + h / 2;
+  c.save(); c.translate(cx, cy); c.scale(sc, sc); c.translate(-cx, -cy); tlGlow(c, TL.C.accent, sc);
+  roundRect(c, x0, y0, w, h, cvNum('--r-sm')); c.fillStyle = TL.C.accent; c.fill(); c.shadowBlur = 0; c.fillStyle = TL.C.accentInk;
+  for (let i = -1; i <= 1; i++) { c.beginPath(); c.arc(cx, cy + i * TL_BAR.step, TL_BAR.dot, 0, 2 * Math.PI); c.fill(); }
+  c.restore();
+}
+/* Space inside a block: the lane's own background sunken under the block, with a dotted line through the middle and no words. tint: the soft accent while it is being added */
+function tlSpace(c, x0, x1, y, h, tint) {
+  if (x1 - x0 < 1) return; const { C } = TL;
+  c.save(); c.beginPath(); c.rect(x0, y, x1 - x0, h); c.clip(); c.fillStyle = C.bg; c.fillRect(x0, y, x1 - x0, h);
+  if (tint) { c.fillStyle = C.accentSoft; c.fillRect(x0, y, x1 - x0, h); }
+  c.fillStyle = C.hairline; c.fillRect(x0, y, x1 - x0, 1);
+  c.strokeStyle = C.muted; c.lineWidth = TL_SPACE.line; c.lineCap = 'round'; c.setLineDash(TL_SPACE.dots); c.beginPath(); c.moveTo(x0 + TL_BAR.inset, y + h / 2); c.lineTo(x1 - TL_BAR.inset, y + h / 2); c.stroke();
+  c.restore();
+}
+/* what an edge held in will cut: diagonal stripes in the warning color over the stretch */
+function tlCutMark(c, x0, x1, y, h) {
+  if (x1 - x0 < 1) return; c.save(); c.beginPath(); c.rect(x0, y, x1 - x0, h); c.clip(); c.globalAlpha = 0.14; c.fillStyle = TL.C.bad; c.fillRect(x0, y, x1 - x0, h); c.globalAlpha = 0.5; c.strokeStyle = TL.C.bad; c.lineWidth = 1; c.beginPath();
+  for (let x = x0 - h; x < x1; x += TL_SPACE.stripe) { c.moveTo(x, y + h); c.lineTo(x + h, y); }
+  c.stroke(); c.restore();
 }
 /* a tag: the dark label over the timeline (a marker's name and time, what a grip will do). y: its top (tlTagY gives the usual places) */
 const tlTagH = () => cvNum('--type-caption') + 2 * cvNum('--gap-label');
 const tlTagY = where => where === 'ruler' ? TL.rulerH + cvNum('--gap-label') : TL.trackY - tlTagH() - cvNum('--gap-tight') < TL.rulerH ? TL.trackY + TL.trackH + cvNum('--gap-sub') : TL.trackY - tlTagH() - cvNum('--gap-tight');
-function tlTag(c, x, y, txt) {
-  const pad = cvNum('--gap-head'), edge = cvNum('--gap-label'), h = tlTagH(); c.font = tlFont.tag(); const w = c.measureText(txt).width + 2 * pad, bx = clamp(x - w / 2, edge, TL.vw - w - edge);
+function tlTag(c, x, y, txt, vw = TL.vw) {          // vw: the width of the canvas it is drawn on (the Audio Editor's waveform has its own)
+  const pad = cvNum('--gap-head'), edge = cvNum('--gap-label'), h = tlTagH(); c.font = tlFont.tag(); const w = c.measureText(txt).width + 2 * pad, bx = clamp(x - w / 2, edge, vw - w - edge);
   c.fillStyle = TL.C.ink; roundRect(c, bx, y, w, h, cvNum('--r-sm')); c.fill();
   c.fillStyle = TL.C.bg; c.textBaseline = 'middle'; c.fillText(txt, bx + pad, y + h / 2 + .5);
 }
@@ -1100,7 +1127,7 @@ function drawWave(c) {
   c.fillStyle = C.wave;
   const endX = t2x(S.audio.duration), wp = rvProgress('wave');
   if (audLive().length > 1) { drawParts(c, pk, G, cap, wp, endX); return; }          // several files: each is a block like a page's
-  tlWaveCols(c, pk, G, cap, wp, endX, 0, vw, cy, half);
+  tlWaveCols(c, pk, G, cap, wp, endX, 0, vw, cy, half); drawLoneSpace(c);
 }
 /* the waveform's columns from x0 to x1: the tallest peak under each pixel, at its real level against full scale. sh: seconds the sound is drawn later than it is (a part that is moving over) */
 function tlWaveCols(c, pk, G, cap, wp, endX, x0, x1, cy, half, sh = 0) {
@@ -1126,12 +1153,18 @@ function drawParts(c, pk, G, cap, wp, endX) {
   const { C, vw, waveY, waveH } = TL, txtH = TL_TIME_DY + cvNum('--type-note'), top = waveY + TL_PAD + txtH + cvNum('--gap-tight'), bot = waveY + waveH - TL_PAD / 2, text = bot - top >= 16;          // no room for the words: the waveform takes the whole block
   const drag = TL.pm && TL.pm.dragId != null ? TL.pm.dragId : -1, list = audLive().map(q => Object.assign({ id: pmId(q.j) }, q)).sort((p, q) => (p.id === drag) - (q.id === drag));          // the part being dragged is drawn last, over the others
   for (const { it, j, id } of list) {
-    const [a, b] = audPartSpan(it), sh = id === drag ? TL.pm.dragT - a : pmOff(id), x0 = t2x(a + sh), x1 = t2x(b + sh); if (b <= a || x1 < -4 || x0 > vw + 4) continue;
+    const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), sh = id === drag ? TL.pm.dragT - a : pmOff(id), x0 = t2x(a + sh), x1 = t2x(b + sh), r0 = t2x(ra + sh), r1 = t2x(rb + sh); if (b <= a || x1 < -4 || x0 > vw + 4) continue;
     c.save(); tlBlock(c, x0, x1, waveY, waveH, C.line);
-    c.fillStyle = C.wave; tlWaveCols(c, pk, G, cap, wp, endX, x0 + 1, x1 - 1, text ? (top + bot) / 2 : waveY + waveH / 2, text ? (bot - top) / 2 - 1 : waveH / 2 - 3, sh);
+    tlSpace(c, x0, r0, waveY, waveH); tlSpace(c, r1, x1, waveY, waveH);          // space before and after the music: sunken, with no words
+    c.fillStyle = C.wave; tlWaveCols(c, pk, G, cap, wp, endX, Math.max(x0, r0) + 1, Math.min(x1, r1) - 1, text ? (top + bot) / 2 : waveY + waveH / 2, text ? (bot - top) / 2 - 1 : waveH / 2 - 3, sh);
     if (text && x1 - x0 > 28) { const L = partLabel(c, j, x0, x1); tlBlockText(c, L.x, waveY + TL_PAD, L.text, a, b); }
     c.restore();
   }
+}
+/* one file: its space, drawn over the plain waveform */
+function drawLoneSpace(c) {
+  const L = audLive(); if (L.length !== 1) return; const [a, b] = audPartBlock(L[0].it), [ra, rb] = audPartSpan(L[0].it);
+  tlSpace(c, Math.max(-4, t2x(a)), Math.min(TL.vw + 4, t2x(ra)), TL.waveY, TL.waveH); tlSpace(c, Math.max(-4, t2x(rb)), Math.min(TL.vw + 4, t2x(b)), TL.waveY, TL.waveH);
 }
 /* ---------------- Arranging the parts ----------------
    A part dragged along the lane takes its new place; the parts it passes slide over on the timeline's own spring (hsGet, TL_SPRING), and the one let go lands with the same small bounce as a trim bracket.
@@ -1272,11 +1305,11 @@ function trimTo(d) {
   const x = clamp(d.rawX, 4, TL.vw - 4), lim = trimLimits(), room = TL_ROOM / S.pxPerSec, t = x2t(x) + d.dx;
   if (d.which === 'start') {
     let v = clamp(t, Math.min(d.lo - room, lim.startMax), lim.startMax);
-    if (Math.abs(t2x(v) - t2x(0)) <= 6 && 0 <= lim.startMax) v = 0;          // snaps to the start of the audio
+    if (Math.abs(t2x(v) - t2x(0)) <= TL_SNAP && 0 <= lim.startMax) v = 0;          // snaps to the start of the audio
     if (v !== S.vStart) { d.moved = true; S.vStart = v; S.time = v; }
   } else {
     let v = clamp(t, lim.endMin, Math.max(d.hi + room, lim.endMin));
-    if (Math.abs(t2x(v) - t2x(defaultEnd())) <= 6 && defaultEnd() >= lim.endMin) v = defaultEnd();   // snaps to the default end
+    if (Math.abs(t2x(v) - t2x(defaultEnd())) <= TL_SNAP && defaultEnd() >= lim.endMin) v = defaultEnd();   // snaps to the default end
     const nv = v === defaultEnd() ? null : v;
     if (nv !== S.vEndSet) { d.moved = true; S.vEndSet = nv; S.time = Math.max(S.vStart, v - 0.001); }
   }
@@ -1286,9 +1319,9 @@ function trimTo(d) {
    The speed eases up with how far the pointer is past the edge, and the handle stays under the pointer. Reduced motion takes the speed straight, with no easing. */
 const TL_EDGE = 24, TL_EDGE_MAX = 2400, TL_EDGE_SPAN = 600;
 function edgeStep(dt) {
-  const d = TL.drag; if (!d || d.kind !== 'trim' || !d.moved) return false;
-  const vw = TL.vw, sc = TL.scroller, pps = S.pxPerSec, left = d.rawX < TL_EDGE, right = d.rawX > vw - TL_EDGE;
-  const depth = left ? (TL_EDGE - d.rawX) / TL_EDGE : right ? (d.rawX - (vw - TL_EDGE)) / TL_EDGE : 0;
+  const d = TL.drag; if (!d || (d.kind !== 'trim' && d.kind !== 'seam') || !d.moved) return false;
+  const vw = TL.vw, sc = TL.scroller, pps = S.pxPerSec, lb = Math.min(TL_EDGE, d.grabX), rb = Math.max(vw - TL_EDGE, d.grabX), left = d.rawX < lb, right = d.rawX > rb;          // a grab that began inside the edge zone scrolls only once the pointer passes where it grabbed
+  const depth = left ? (lb - d.rawX) / TL_EDGE : right ? (d.rawX - rb) / TL_EDGE : 0;
   const want = (left ? -1 : 1) * Math.min(TL_EDGE_MAX, 320 * depth + 760 * depth * depth);
   d.ev = reducedMotion() ? want : d.ev + (want - d.ev) * Math.min(1, dt * 9);
   if (Math.abs(d.ev) < 2) { if (!want) d.ev = 0; return false; }
@@ -1304,7 +1337,8 @@ function edgeStep(dt) {
     if (over > 0) { const hi = Math.min(d.hi + over / pps, Math.max(d.hi, Math.max(aud, vEnd()) + TL_EDGE_SPAN)); d.hi = hi; TL.inner.style.width = tlInnerWidth() + 'px'; }
     sc.scrollLeft = sc.scrollLeft + whole;
   }
-  trimTo(d); return true;
+  if (d.kind === 'seam') seamTo(d); else trimTo(d);
+  return true;
 }
 /* The trim brackets move like real objects: a spring carries them (they ride the same sweep as the blocks and waveform while the first media arrives),
    and when they land they give a small bounce, the same feel as everything else that is dropped into place on this site.
@@ -1342,27 +1376,36 @@ function drawTrimHandles(c) {
     if (dir > 0) { c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.fillText('0:00', px + tw + cvNum('--gap-tight'), rulerLabelY(c, rulerH)); }          // the 0:00 sits just after the grip tab, so the tab never covers it; it slides with the tab
   });
 }
-/* The seam grips on the audio lane (the shared grip painter; not drawn while parts are moving over): a division at each real edge of sound, the earlier part's end with its tab before the line, the later part's start with its tab after it. Touching parts share one division. */
-const seamGrips = () => seamEdges().map(e => Object.assign({ x: t2x(e.t) }, e));
+/* The part edges on the audio lane: each live part's start and end, at its block's outer edges (space included). Touching blocks share a line; the side of it the pointer is on picks the edge. Nothing is drawn but the handle under the pointer. */
+const tlEdges = () => seamEdges().map(e => Object.assign({ x: t2x(e.t) }, e));
 function hitSeam(p) {
-  if (!S.audio || p.y < TL.waveY || p.y > TL.waveY + TL.waveH) return null;
-  let best = null, bd = 9.5;
-  for (const g of seamGrips()) { const d = g.side === 'L' ? p.x - g.x : g.x - p.x, off = Math.abs(p.x - g.x); if (off <= bd && (g.side === 'L' ? p.x <= g.x + 2 : p.x >= g.x - 2) && (!best || off < bd || d < 0)) { bd = off; best = g; } }          // a touching seam's two grips share one line: the side the pointer is on picks the grip
+  if (!S.audio || !S.audio.plan || p.y < TL.waveY || p.y > TL.waveY + TL.waveH) return null;
+  let best = null, bd = TL_BAR.zone;
+  for (const g of tlEdges()) { const off = Math.abs(p.x - g.x), side = g.side === 'E' ? p.x <= g.x + 2 : p.x >= g.x - 2; if (off <= bd && side && (!best || off < bd || (g.side === 'E') === (p.x < g.x))) { bd = off; best = g; } }          // a touching line holds two: the pointer's side picks one
   return best;
 }
-function drawSeamGrips(c) {
-  if (!S.audio || TL.pm) return; const act = TL.drag && TL.drag.kind === 'seam' ? TL.drag : null, hov = TL.hoverSeam, bottom = TL.waveY + TL.waveH, tabCy = TL.waveY + TL_GRIP.h / 2 + cvNum('--gap-tight');
-  for (const g of seamGrips()) {
+/* an edge's number in its file's frames: the start (below 0 is space, above is a cut) or the end (past the file's length is space), and its length as the tag reads it ("2.0s"); nothing at full length */
+function seamLen(g, parts) {
+  const L = audLive(), x = L[g.k]; if (!x) return { v: 0, txt: '' }; const q = parts[x.j], end = S.audio.srcs[x.it.k].frames, v = g.side === 'S' ? q.i : q.o - end, a = Math.abs(v) / x.it.rate;
+  return { v, txt: v === 0 || a < 0.05 ? '' : a.toFixed(1) + 's' };
+}
+function drawEdges(c) {
+  if (!S.audio || !S.audio.plan || TL.pm) return; const act = TL.drag && TL.drag.kind === 'seam' ? TL.drag : null, hov = TL.hoverSeam, top = TL.waveY, bot = TL.waveY + TL.waveH;
+  if (act && act.side === 'S' && act.mark != null) {          // a start edge held in: the stretch it will cut or add, marked until it is let go
+    const g = tlEdges().find(q => q.k === act.k && q.side === 'S'), dx = (act.mark - act.head0) / act.rate * S.pxPerSec;
+    if (g) { if (dx > 0) tlCutMark(c, g.x, g.x + dx, top, bot - top); else if (dx < 0) tlSpace(c, g.x + dx, g.x, top, bot - top, true); }
+  }
+  for (const g of tlEdges()) {
     if (g.x < -14 || g.x > TL.vw + 14) continue;
-    const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!hov && hov.k === g.k && hov.side === g.side), sc = hsGet('seam-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1);
-    tlGrip(c, Math.round(g.x), g.side === 'L' ? -1 : 1, sc, hot, bottom, TL.waveY, tabCy);
+    const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!hov && hov.k === g.k && hov.side === g.side), sc = hsGet('edge-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1);
+    if (hot || sc > 1.001) tlEdgeBar(c, Math.round(g.x), g.side === 'S' ? 1 : -1, top, bot, sc);
   }
 }
 function drawTimeline() {
   if (TL.staticDirty) { drawTimelineStatic(); TL.staticDirty = false; }
   const c = TL.ctx, C = TL.C; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.drawImage(TL.sc, 0, 0);       // clear first: in full screen the layer is see-through, and old frames would pile up
   c.setTransform(TL.dpr, 0, 0, TL.dpr, 0, 0);
-  drawFadeLines(c); drawHandles(c); drawCreditsEnd(c); drawTrimHandles(c); drawSeamGrips(c);        // the markers are drawn here (not in the cached layer), so their spring can run cheaply every frame
+  drawFadeLines(c); drawHandles(c); drawCreditsEnd(c); drawTrimHandles(c); drawEdges(c);        // the markers are drawn here (not in the cached layer), so their spring can run cheaply every frame
   if (TL.box) { c.save(); c.globalAlpha = .12; c.fillStyle = C.accent; c.fillRect(TL.box.a, TL.trackY - 6, TL.box.z - TL.box.a, TL.trackH + 12); c.globalAlpha = .8; c.strokeStyle = C.accent; c.lineWidth = 1; c.strokeRect(TL.box.a + .5, TL.trackY - 5.5, TL.box.z - TL.box.a, TL.trackH + 11); c.restore(); }        // the selection box
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
   if (TL.glow === 'ruler') {
@@ -1390,7 +1433,8 @@ function drawTimeline() {
     const x = t2x(S.creditsEnd), txt = 'Credits end · ' + fmt(S.creditsEnd - S.vStart);
     tlTag(c, x, tlTagY(), txt);
   }
-  { const sg = TL.drag && TL.drag.kind === 'seam' ? seamGrips().find(g => g.k === TL.drag.k && g.side === TL.drag.side) : TL.hoverSeam && seamGrips().find(g => g.k === TL.hoverSeam.k && g.side === TL.hoverSeam.side); if (sg) tlTag(c, sg.x, tlTagY(), fmt(sg.t - S.vStart)); }          // where the edge is, while it is pointed at or moved
+  { const act = TL.drag && TL.drag.kind === 'seam' ? TL.drag : null, h = act || TL.hoverSeam, g = h && tlEdges().find(q => q.k === h.k && q.side === h.side);          // an edge's cut or space, while it is pointed at or moved (nothing at full length)
+    if (g) { const parts = act && act.side === 'S' && act.moved ? act.parts : S.set.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * S.pxPerSec : 0), tlTagY(), txt); } }
   const tw = TL.drag && TL.drag.kind === 'trim' ? TL.drag.which : TL.hoverTrim;
   if (tw) {
     const atHome = tw === 'start' ? S.vStart === 0 : S.vEndSet == null, x = t2x(tw === 'start' ? S.vStart : vEnd()), txt = trimText(tw) + (atHome ? '' : ' · Double-click to reset');
@@ -1498,11 +1542,11 @@ TL.canvas.addEventListener('gestureend', e => { e.preventDefault(); tlGz = null;
 TL.canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (tlPinchDown(e)) { e.preventDefault(); return; }
-  const p = tlPoint(e), hi = hitTurn(p), tr = hitTrim(p), ce = hitCredEnd(p), sg = hi < 0 && !tr && !ce ? hitSeam(p) : null, pj = hi < 0 && !tr && !ce && !sg ? hitPart(p) : null;
+  const p = tlPoint(e), hi = hitTurn(p), ce = hitCredEnd(p), sg = hi < 0 && !ce ? hitSeam(p) : null, tr = sg ? null : hitTrim(p), pj = hi < 0 && !tr && !ce && !sg ? hitPart(p) : null;          // on the audio lane an edge outranks the trim bracket beside it
   TL.canvas.setPointerCapture(e.pointerId);
   const trX = tr ? t2x(tr === 'start' ? S.vStart : vEnd()) : 0;
   const dTurn = hi >= 0 ? Math.abs(p.x - t2x(S.turns[hi])) : Infinity, dTrim = tr ? Math.abs(p.x - trX) : Infinity, dCe = ce ? Math.abs(p.x - t2x(S.creditsEnd)) : Infinity;
-  if (sg) {                                                       // a seam's grip: moves the edge of the part it belongs to
+  if (sg) {                                                       // a part's edge: cuts or adds space
     TL.drag = seamGrab(sg, p);
     if (Transport.playing) Transport.pause();
   } else if (pj != null) {                                        // a part: dragged along the lane to another place (a click puts the playhead there)
@@ -1513,7 +1557,7 @@ TL.canvas.addEventListener('pointerdown', e => {
     if (Transport.playing) Transport.pause();
   } else if (tr && (hi < 0 || dTrim < dTurn)) {
     const rb = S.redo.slice(); pushHistory();
-    TL.drag = { kind: 'trim', which: tr, rawX: p.x, ev: 0, er: 0, lo: tlLo(), hi: tlHi(), fitLo: fitLo(), fitHi: fitHi(), dx: (tr === 'start' ? S.vStart : vEnd()) - x2t(p.x), moved: false, rb, resume: Transport.playing };
+    TL.drag = { kind: 'trim', which: tr, rawX: p.x, grabX: p.x, ev: 0, er: 0, lo: tlLo(), hi: tlHi(), fitLo: fitLo(), fitHi: fitHi(), dx: (tr === 'start' ? S.vStart : vEnd()) - x2t(p.x), moved: false, rb, resume: Transport.playing };
     if (Transport.playing) Transport.pause();
   } else if (hitPlayhead(p, hi, e.pointerType !== 'mouse') && !(hi >= 0 && e.shiftKey)) {          // the playhead's line: drag it without a jump, whatever turn sits beside or under it
     TL.drag = { kind: 'scrub', dx: p.y < TL.rulerH ? 0 : S.time - x2t(p.x), resume: Transport.playing };          // in the ruler a click still jumps to the pointer, as always
@@ -1544,7 +1588,7 @@ TL.canvas.addEventListener('pointermove', e => {
     const hi = vEnd(), lo = Math.min(creditsFull() + 0.5, hi), t = clamp(x2t(p.x) + d.dx, lo, hi);
     if (t !== S.creditsEnd) { d.moved = true; S.creditsEnd = t; S.time = clamp(t - CREDITS_OUT - 0.2, S.vStart, hi); TL.staticDirty = true; stageDirty = true; updateTimeUI(true); }
   } else if (d && d.kind === 'seam') {
-    seamMove(d, p);
+    d.rawX = p.x; seamTo(d);
   } else if (d && d.kind === 'part') {
     partMove(d, p);
   } else if (d && d.kind === 'trim') {
@@ -1567,11 +1611,11 @@ TL.canvas.addEventListener('pointermove', e => {
   } else if (d && d.kind === 'scrub') {
     S.time = fadeLookAt = clamp(x2t(p.x) + (d.dx || 0), S.vStart, vEnd()); stageDirty = true; TL.staticDirty = TL.overlayDirty = true; updateTimeUI(true);
   } else {
-    const h = hitTurn(p), tr = hitTrim(p), ce = hitCredEnd(p);
+    const h = hitTurn(p), ce = hitCredEnd(p), sh = h < 0 && !ce ? hitSeam(p) : null, tr = sh ? null : hitTrim(p);
     if (ce !== TL.hoverCr) { TL.hoverCr = ce; TL.staticDirty = true; }
     if (h !== TL.hover) { TL.hover = h; TL.staticDirty = true; }
     if (tr !== TL.hoverTrim) { TL.hoverTrim = tr; TL.staticDirty = true; }
-    const sh = h < 0 && !tr && !ce ? hitSeam(p) : null; if ((sh && sh.k) !== (TL.hoverSeam && TL.hoverSeam.k) || (sh && sh.side) !== (TL.hoverSeam && TL.hoverSeam.side)) { TL.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; TL.overlayDirty = true; }
+    if ((sh && sh.k) !== (TL.hoverSeam && TL.hoverSeam.k) || (sh && sh.side) !== (TL.hoverSeam && TL.hoverSeam.side)) { TL.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; TL.overlayDirty = true; }
     const hp = !tr && !ce && !sh && hitPlayhead(p, h, e.pointerType !== 'mouse'); if (hp !== !!TL.hoverPh) { TL.hoverPh = hp; TL.overlayDirty = true; }
     const pp = h < 0 && !tr && !ce && !sh && e.pointerType === 'mouse' ? hitPart(p) : null; if (e.pointerType === 'mouse') partHover(pp);
     TL.canvas.style.cursor = hp || sh ? 'ew-resize' : (h >= 0 || tr || ce) ? 'ew-resize' : pp != null ? 'grab' : (p.y < TL.rulerH ? 'pointer' : 'default');
@@ -1611,38 +1655,49 @@ function endDrag(e) {
   TL.staticDirty = true; TL.overlayDirty = true;
   if (d.resume) Transport.play();
 }
-/* a grip moved: the new part list, the preview of its audio, and everything after the seam moved with its music; the real audio is built a moment later (and at once when the grip is let go) */
-function seamMove(d, p, to) {          // to: a part list to go to, in place of the pointer's place
-  const parts = to || seamParts(d.base, d.plan0, d.k, d.side, x2t(p.x) - d.t0); if (partsSame(parts, S.set.parts)) return;
+/* an edge moved: the new part list, the preview of its audio, and everything after the edge moved with its music; the real audio is built a moment later (and at once when the edge is let go) */
+function seamMove(d, parts) {
+  if (partsSame(parts, S.set.parts)) return;
   const a = audioPreview(d.a0, parts), e = seamEdit(d.plan0, a.plan, d.k, d.side);
-  d.moved = true; S.audio = a; S.set.parts = parts; seamApply(d.st0, seamMap(e)); seamPaint();
+  d.moved = true; S.audio = a; S.set.parts = parts; seamApply(d.st0, e); seamPaint();
   clearTimeout(d.swapT); d.swapT = setTimeout(() => audioSwap(S.set.parts), 160);
+}
+/* the pointer's place for the held edge. An end edge moves live (the block's end follows the pointer and everything after it moves); a start edge only marks what it will cut or add until it is let go */
+function seamTo(d) {
+  const x = clamp(d.rawX, 4, TL.vw - 4), parts = seamParts(d.base, d.plan0, d.k, d.side, x2t(x) - d.t0, TL_SNAP / S.pxPerSec);
+  if (d.side === 'E') { seamMove(d, parts); return; }
+  d.parts = parts; d.mark = parts[d.j].i; d.moved = d.mark !== d.head0; TL.overlayDirty = true;
 }
 function seamPaint() { onTurnsChanged(); TL.staticDirty = true; TL.overlayDirty = true; stageDirty = true; updateInfo(); updateTimeUI(true); }
 function seamEnd(d) {
   clearTimeout(d.swapT);
   if (!d.moved) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); return; }
-  saveSettings(); audioSwap(S.set.parts); onTrimChanged(); updateButtons();
+  const sc = TL.scroller, hi = Math.max(d.hi, vEnd(), S.audio ? S.audio.duration : 0), from = S.fitMode && d.side === 'E' ? Object.assign(tlMap(d.lo), { lo: d.lo, hi, s: S.vStart, e: vEnd() }) : null;          // the picture the edge was let go on, for the glide to the new fit
+  if (d.side === 'S' && !d.dbl) seamMove(d, d.parts);          // the start edge lands now
+  saveSettings(); audioSwap(S.set.parts);
+  const shift = d.side === 'S' && !d.dbl ? -(d.mark - d.head0) / d.rate * S.pxPerSec : 0;          // the music after a start edge stays still on screen, and the handle stays under the pointer
+  if (!S.fitMode) { const want = sc.scrollLeft + (d.lo - tlLo()) * S.pxPerSec + shift; TL.inner.style.width = tlInnerWidth() + 'px'; sc.scrollLeft = Math.max(0, want); }
+  onTrimChanged(); if (from) tlGlide(from); updateButtons();
 }
 /* ---- dragging a part, and the × that removes one ---- */
 const partsSig = parts => JSON.stringify(parts.map(q => [q.k, q.i, q.o]));
 function hitPart(p) {
   if (!S.audio || !S.audio.plan || audLive().length < 2 || p.y < TL.waveY || p.y > TL.waveY + TL.waveH) return null;
-  for (const { it, j } of audLive()) { const [a, b] = audPartSpan(it); if (p.x >= t2x(a) && p.x <= t2x(b)) return j; }
+  for (const { it, j } of audLive()) { const [a, b] = audPartBlock(it); if (p.x >= t2x(a) && p.x <= t2x(b)) return j; }
   return null;
 }
 const tlOnAudioLane = e => { if (!S.audio || !TL.canvas) return false; const r = TL.canvas.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top + TL.waveY && e.clientY <= r.top + TL.waveY + TL.waveH; };          // a drop here adds files
 function partDown(p, j) {
   const a = S.audio, sr = a.plan.sr, it = a.plan.items[j];
-  TL.drag = { kind: 'part', j, x0: p.x, t0: x2t(p.x), a0: a, base: S.set.parts.map(q => Object.assign({}, q)), mids: a.plan.items.map(q => (q.p + q.len / 2) / sr), span0: audPartSpan(it), order: S.set.parts.map((q, i) => i), moved: false, rb: null, resume: false };
+  TL.drag = { kind: 'part', j, x0: p.x, t0: x2t(p.x), a0: a, base: S.set.parts.map(q => Object.assign({}, q)), mids: a.plan.items.map(q => (q.p + q.len / 2) / sr), span0: audPartBlock(it), order: S.set.parts.map((q, i) => i), moved: false, rb: null, resume: false };
 }
 /* the parts in a new order: the audio's preview is made at once (waveform heights move with their parts), and each part it passes is drawn from where it was, to slide over on the spring */
 function partOrder(d, order) {
   const pm = TL.pm, was = {};
-  S.audio.plan.items.forEach((it, i) => { if (it.len > 0) { const id = pm.ids[i]; was[id] = audPartSpan(it)[0] + pmOff(id); } });
+  S.audio.plan.items.forEach((it, i) => { if (it.len > 0) { const id = pm.ids[i]; was[id] = audPartBlock(it)[0] + pmOff(id); } });
   const parts = order.map(id => Object.assign({}, d.base[id])), a = audioPreview(d.a0, parts, order);
   S.audio = a; S.set.parts = parts; pm.ids = order.slice(); d.order = order.slice();
-  a.plan.items.forEach((it, i) => { const id = order[i]; if (id === d.j || !(it.len > 0) || was[id] == null) return; pm.d[id] = was[id] - audPartSpan(it)[0]; hsSnap('pm' + id, 1); });
+  a.plan.items.forEach((it, i) => { const id = order[i]; if (id === d.j || !(it.len > 0) || was[id] == null) return; pm.d[id] = was[id] - audPartBlock(it)[0]; hsSnap('pm' + id, 1); });
 }
 function partMove(d, p) {
   if (!d.moved) {
@@ -1668,7 +1723,7 @@ function endCutStays(d) {
 }
 function partEnd(d, e) {
   if (!d.moved) { const p = tlPoint(e); S.time = fadeLookAt = clamp(x2t(p.x), S.vStart, vEnd()); stageDirty = true; TL.staticDirty = TL.overlayDirty = true; updateTimeUI(true); if (e.pointerType !== 'mouse') partHover(d.j); return; }          // a click puts the playhead there (a touch also shows the ×)
-  const pm = TL.pm, same = d.order.every((v, i) => v === i), tgt = audPartSpan(S.audio.plan.items[d.order.indexOf(d.j)])[0];
+  const pm = TL.pm, same = d.order.every((v, i) => v === i), tgt = audPartBlock(S.audio.plan.items[d.order.indexOf(d.j)])[0];
   pm.dragId = null; pm.d[d.j] = pm.dragT - tgt; hsSnap('pm' + d.j, 1);          // it lands from where it was let go, on the same spring and bounce as a trim bracket
   if (!reducedMotion() && Math.abs(pm.d[d.j]) > 1e-6) { pm.land = { id: d.j, dir: -Math.sign(pm.d[d.j]) }; pm.bo = 0; pm.bv = TL_SPRING.kick; }
   pm.sig = partsSig(d.order.map(id => d.base[id]));
@@ -1686,7 +1741,7 @@ function partRemove(j) {
   pushHistory(); TL.pm = null; Transport.pause();
   const a = audioPreview(a0, parts, keep), it = a0.plan.items[j], nx = keep.findIndex(i => i > j && a0.plan.items[i].len > 0);
   const e = { at: it.p / sr, cut: nx >= 0 ? (a0.plan.items[keep[nx]].p - a.plan.items[nx].p) / sr : it.len / sr };
-  S.audio = a; S.set.parts = parts; S.set.audioKey = setKeyOf(a0.srcs.filter(x => parts.some(q => q.k === x.k))); seamApply(st0, seamMap(e)); TL.hoverPart = null;          // the Audio Editor's changes now belong to the files that are left, as they do to the files added by a drop
+  S.audio = a; S.set.parts = parts; S.set.audioKey = setKeyOf(a0.srcs.filter(x => parts.some(q => q.k === x.k))); seamApply(st0, e); TL.hoverPart = null;          // the Audio Editor's changes now belong to the files that are left, as they do to the files added by a drop
   partXPlace(); saveSettings(); audioSwap(parts); seamPaint(); updateButtons(); setChips();
 }
 /* the part under the pointer shows its ×, which stays a moment so the pointer can reach it */
@@ -1700,7 +1755,7 @@ const PART_X = $('#partX');
 function partXPlace() {
   const j = TL.hoverPart, it = j != null && !TL.pm && !(TL.drag && TL.drag.kind === 'part') && S.audio && S.audio.plan && audLive().length > 1 ? S.audio.plan.items[j] : null;
   if (!it || !(it.len > 0)) { if (!PART_X.hidden) PART_X.hidden = true; return; }
-  const [a, b] = audPartSpan(it), x0 = t2x(a), x1 = Math.min(t2x(b), TL.vw), r = cvNum('--erase-x'), gap = cvNum('--gap-tight'), c = TL.ctx;          // just after the label, centered on its line (on the height of its figures, which every label starts with)
+  const [a, b] = audPartBlock(it), x0 = t2x(a), x1 = Math.min(t2x(b), TL.vw), r = cvNum('--erase-x'), gap = cvNum('--gap-tight'), c = TL.ctx;          // just after the label, centered on its line (on the height of its figures, which every label starts with)
   c.save(); c.textBaseline = 'top'; const L = partLabel(c, j, x0, x1), m = c.measureText('0'), cx = L.x + L.w + gap + r / 2, cy = TL.waveY + TL_PAD + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2; c.restore();
   if (cx + r / 2 > x1 - cvNum('--gap-head') / 2 || TL.waveH < TL_PAD + TL_TIME_DY + r) { if (!PART_X.hidden) PART_X.hidden = true; return; }
   const name = S.audio.parts[j].n, tip = tx('aud.part.x'), aria = tx('aud.part.x.aria', { name: fileBase(name) });
@@ -1712,11 +1767,14 @@ PART_X.addEventListener('pointerenter', () => { clearTimeout(TL.partHideT); TL.p
 PART_X.addEventListener('pointerleave', () => partHover(null));
 PART_X.addEventListener('click', () => { const j = TL.hoverPart; if (j != null) partRemove(j); });
 /* a press on a seam's grip: one History step, taken back if the grip does not move */
-function seamGrab(sg, p) { const rb = S.redo.slice(); pushHistory(); return { kind: 'seam', k: sg.k, side: sg.side, t0: x2t(p.x), a0: S.audio, base: S.set.parts.map(q => Object.assign({}, q)), plan0: S.audio.plan, st0: seamState(), moved: false, rb, resume: Transport.playing }; }
-/* Double-click a blue start or end marker to put it back at the audio's own start or end; double-click a seam's grip to put that one edge back at its file's own edge (the other grip stays). */
+function seamGrab(sg, p) {
+  const rb = S.redo.slice(), x = audLive()[sg.k], q = S.set.parts[x.j]; pushHistory();
+  return { kind: 'seam', k: sg.k, side: sg.side, j: x.j, rate: x.it.rate, head0: q.i, t0: x2t(p.x), rawX: p.x, grabX: p.x, ev: 0, er: 0, lo: tlLo(), hi: tlHi(), a0: S.audio, base: S.set.parts.map(q => Object.assign({}, q)), plan0: S.audio.plan, st0: seamState(), moved: false, rb, resume: Transport.playing };
+}
+/* Double-click a blue start or end marker to put it back at the audio's own start or end; double-click a part's edge to put it back at full length. */
 TL.canvas.addEventListener('dblclick', e => {
   if (!S.pdf) return;
-  { const p = tlPoint(e), sg = hitSeam(p); if (sg) { const parts = seamHome(S.set.parts, S.audio.plan, sg.k, sg.side); if (parts) { Transport.pause(); const d = seamGrab(sg, p); seamMove(d, p, parts); seamEnd(d); } return; } }
+  { const p = tlPoint(e), sg = hitSeam(p); if (sg) { const parts = seamHome(S.set.parts, S.audio.plan, sg.k, sg.side); if (parts) { Transport.pause(); const d = seamGrab(sg, p); d.dbl = true; seamMove(d, parts); seamEnd(d); } return; } }
   const which = hitTrim(tlPoint(e)); if (!which) return;
   const home = which === 'start' ? 0 : null;
   if (which === 'start' ? S.vStart === 0 : S.vEndSet == null) { toast(trimText(which) + '.'); return; }

@@ -738,41 +738,46 @@ async function buildAudio(srcs, parts, live) {
   const { peaks, peakMax: mx } = calcPeaks(buffer);          // waveform peaks: 100 per second
   return { buffer, name, duration: buffer.duration, peaks, peakMax: mx, lossy, srcs, parts, plan, ver };
 }
-/* the parts that have sound or silence of their own, in order (a part cut to nothing is gone), with their place in the part list */
+/* the parts that have sound or space of their own, in order (a part cut to nothing is gone), with their place in the part list */
 const audLive = () => S.audio && S.audio.plan ? S.audio.plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0) : [];
 /* a part's place in the recording, from 1, as its label shows it ("1. Allegro") */
 const partNo = j => audLive().findIndex(q => q.j === j) + 1;
 /* ---------------- Seams ----------------
-   A seam is where one part ends and the next begins. It has two edges of real sound: the earlier part's end (the left grip) and the later part's start (the right grip); touching parts share one division, and silence added
-   beside either edge shows between the two. A grip moves its edge by how far it was dragged: inward (toward its own part) cuts sound, outward (past the part's real edge) adds silence. Everything after the seam moves with it. */
-const SEAM_MIN = 0.05, SEAM_SILENCE = 60;          // a part keeps at least this much sound, and silence beside it is at most this long (seconds)
-/* the grips: for each seam k (between the live parts k and k+1), the left grip at the earlier part's real end and the right grip at the later part's real start, in audio time */
+   A part has two edges, its start and its end, grabbed at the outer edges of its block. An edge is one signed number: the start is the part's in point (above 0 is a cut, below 0 is space before the music),
+   the end is its out point (past the file's own length is space after it). Pushing an edge in cuts sound, pulling it out restores sound, and past the file's own edge adds space, with no limit. Everything after the edge moves with it. */
+const SEAM_MIN = 0.05;          // a part keeps at least this much sound (seconds)
+/* the edges: for each live part k, its start edge ('S') at the block's start and its end edge ('E') at the block's end (space included), in audio time */
 function seamEdges() {
-  const L = audLive(), out = [];
-  for (let k = 0; k + 1 < L.length; k++) { out.push({ k, side: 'L', t: audPartSpan(L[k].it)[1] }, { k, side: 'R', t: audPartSpan(L[k + 1].it)[0] }); }
+  const L = audLive(), sr = S.audio.plan.sr, out = [];
+  L.forEach(({ it }, k) => out.push({ k, side: 'S', t: it.p / sr }, { k, side: 'E', t: (it.p + it.len) / sr }));
   return out;
 }
-/* the part list with one grip's edge back at its file's own edge (a double-click on the grip): the earlier part's end at the file's end, or the later part's start at the file's start; null when it is there already */
+/* the part list with one edge back at its file's own edge (a double-click on the edge): the start at the file's start, or the end at the file's end; null when it is there already */
 function seamHome(base, plan, k, side) {
-  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), x = side === 'L' ? L[k] : L[k + 1]; if (!x) return null;
+  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), x = L[k]; if (!x) return null;
   const parts = base.map(q => Object.assign({}, q)), q = parts[x.j], end = S.audio.srcs[x.it.k].frames;
-  if (side === 'L') { if (q.o === end) return null; q.o = end; } else { if (q.i === 0) return null; q.i = 0; }
+  if (side === 'S') { if (q.i === 0) return null; q.i = 0; } else { if (q.o === end) return null; q.o = end; }
   return parts;
 }
-/* the part list after one grip moved dt seconds, from the list and plan the drag began with */
-function seamParts(base, plan, k, side, dt) {
-  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), parts = base.map(q => Object.assign({}, q)), x = side === 'L' ? L[k] : L[k + 1], q = parts[x.j], rate = x.it.rate, keep = Math.ceil(SEAM_MIN * rate), room = Math.round(SEAM_SILENCE * rate), d = Math.round(dt * rate);
-  if (side === 'L') q.o = clamp(base[x.j].o + d, base[x.j].i + keep, S.audio.srcs[x.it.k].frames + room);
-  else q.i = clamp(base[x.j].i + d, -room, base[x.j].o - keep);
+/* the part list after one edge moved dt seconds, from the list and plan the drag began with. snapSec: how close to the file's own edge it sticks (seconds). Gives the part list; the edge's new number is in its own i (start) or o (end) */
+function seamParts(base, plan, k, side, dt, snapSec) {
+  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), parts = base.map(q => Object.assign({}, q)), x = L[k], q = parts[x.j], rate = x.it.rate, keep = Math.ceil(SEAM_MIN * rate), d = Math.round(dt * rate), snap = Math.round((snapSec || 0) * rate), end = S.audio.srcs[x.it.k].frames;
+  const stick = (v, home) => Math.abs(v - home) <= snap ? home : v;          // pushing in stops at full length
+  if (side === 'S') q.i = Math.min(stick(base[x.j].i + d, 0), base[x.j].o - keep);
+  else q.o = Math.max(stick(base[x.j].o + d, end), base[x.j].i + keep);
   return parts;
 }
-/* what the move did to the timeline: { at, cut } in audio time. cut > 0 took that much sound out from at; cut < 0 put that much silence in at at */
+/* what the move did to the timeline: { at, cut } in audio time. cut > 0 took that much out from at; cut < 0 put that much in at at. Space is kept at the music's side of the edge: shrinking space takes it from the end that meets the music,
+   so a turn inside it goes to where the space now ends */
 function seamEdit(plan0, plan1, k, side) {
-  const L0 = plan0.items.filter(a => a.len > 0), L1 = plan1.items.filter(a => a.len > 0), a0 = L0[side === 'L' ? k : k + 1], a1 = L1[side === 'L' ? k : k + 1], delta = a1.len - a0.len, sr = plan0.sr;
-  return { at: (side === 'L' && delta < 0 ? a0.p + a0.len + delta : side === 'L' ? a0.p + a0.len : a0.p) / sr, cut: -delta / sr };
+  const L0 = plan0.items.filter(a => a.len > 0), L1 = plan1.items.filter(a => a.len > 0), a0 = L0[k], a1 = L1[k], sr = plan0.sr, before = a => Math.max(0, -a.inT), after = a => Math.max(0, a.outT - a.fT);
+  const s0 = side === 'S' ? before(a0) : after(a0), s1 = side === 'S' ? before(a1) : after(a1), keepAt = side === 'S' ? a0.p : Math.min(a0.p + a0.len - s0, a1.p + a1.len - s1);
+  return { at: (keepAt + Math.min(s0, s1)) / sr, cut: (a0.len - a1.len) / sr };
 }
-/* a time before the edit as it is after it: before the edit's place it stays; inside a cut it goes to the cut; after it moves with its music */
+/* a time before the edit as it is after it: before the edit's place it stays; inside a cut it goes to the cut's close; after it moves with its music */
 const seamMap = e => t => t < e.at ? t : e.cut > 0 ? (t < e.at + e.cut ? e.at : t - e.cut) : t - e.cut;
+/* the video's start: a lead-in (below 0) stays, and so does a start at or before the place where something is put in (space before part 1 opens quiet on page 1); any other start moves as its music does */
+const seamStart = (e, vs) => vs < 0 || (e.cut < 0 && vs <= e.at) ? vs : seamMap(e)(vs);
 /* the Spectra edits after the parts change order (order[i]: the place in plan0 of the part now at i): each moves with the part it was made on, and one that ran across a seam is split there.
    A part's stretch reaches to where the next part begins, so a crossfade's overlap belongs to one side only; pieces of one edit that meet again are joined */
 function orderEdits(edits, plan0, plan1, order) {
@@ -791,8 +796,9 @@ function orderEdits(edits, plan0, plan1, order) {
 /* everything on the timeline that has a time, as it was when the drag began */
 const seamState = () => ({ turns: S.turns.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, time: S.time, edits: S.set.fx.spec.edits.map(e => Object.assign({}, e)), saved: S.savedTurns ? S.savedTurns.turns.slice() : null });
 /* the same moved by an edit's map: the turns, the end trim, the credits end, the playhead, and the Spectra edits (one inside a cut is shortened, or gone when nothing is left) */
-function seamApply(s0, fn) {
-  S.turns = s0.turns.map(fn); S.vEndSet = s0.vEndSet == null ? null : fn(s0.vEndSet); S.creditsEnd = s0.creditsEnd == null ? s0.creditsEnd : fn(s0.creditsEnd); S.time = fn(s0.time); S.vStart = s0.vStart < 0 ? s0.vStart : fn(s0.vStart);
+function seamApply(s0, e) {
+  const fn = seamMap(e);
+  S.turns = s0.turns.map(fn); S.vEndSet = s0.vEndSet == null ? null : fn(s0.vEndSet); S.creditsEnd = s0.creditsEnd == null ? s0.creditsEnd : fn(s0.creditsEnd); S.time = fn(s0.time); S.vStart = seamStart(e, s0.vStart);
   S.set.fx.spec.edits = s0.edits.map(e => Object.assign({}, e, { a: fn(e.a), b: fn(e.b) })).filter(e => e.b - e.a > 0.001); S.set.fx.spec.on = S.set.fx.spec.edits.length > 0;
   if (S.savedTurns && s0.saved) S.savedTurns.turns = s0.saved.map(fn);
   normalizeTurns();
@@ -807,7 +813,7 @@ function audioPreview(a0, parts, order) {          // order: for a part list in 
   });
   return Object.assign({}, a0, { plan, parts, peaks: pk, tp: pk, duration: plan.frames / sr, frames: a0.disk ? plan.frames : a0.frames, preview: true });
 }
-/* The real sound inside from … to (frames), never the silence added beside a part: [[a, b], …] in order. One stretch for one file. Every analysis reads through this, so inserted silence never changes what it finds. */
+/* The real sound inside from … to (frames), never the space added beside a part: [[a, b], …] in order. One stretch for one file. Every analysis reads through this, so space never changes what it finds. */
 function audRealIn(from, to) {
   const rs = S.audio.plan ? KFX.joinReal(S.audio.plan) : [[0, to]], out = [];
   for (const [a, b] of rs) { const s = Math.max(a, from), e = Math.min(b, to); if (e > s) out.push([s, e]); }
@@ -819,6 +825,8 @@ function audRealMap(from, to, n) {
   return { len, at(v) { for (const g of segs) { const l = g[1] - g[0]; if (v < l) return Math.min(g[0] + v, g[1] - n); v -= l; } return segs.length ? segs[segs.length - 1][1] - n : from; } };
 }
 /* a part's real sound in audio time: where its file's sound is, never the silence added beside it */
+/* a part's whole block in audio time: its sound and the space beside it */
+const audPartBlock = it => [it.p / S.audio.plan.sr, (it.p + it.len) / S.audio.plan.sr];
 const audPartSpan = it => [(it.p + Math.max(0, -it.inT)) / S.audio.plan.sr, (it.p + it.len - Math.max(0, it.outT - it.fT)) / S.audio.plan.sr];
 /* the part playing at an audio time (the last whose start is at or before it), with its place among the parts; null for one file */
 function audPartAt(t) {
