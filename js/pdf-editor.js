@@ -186,7 +186,6 @@ function peSplitNote() {          // what Split found is said once, as a toast o
 /* a greyed main button says why on its tool's status line; the line goes when the button is enabled (a message the tool set itself is left alone) */
 /* a reason goes on the status line only when the user can fix it and nothing else on screen says it; these belong on the greyed button's tooltip, whichever call sends them */
 const PE_WHY_TIP = new Set(['pe.why.page', 'pe.why.choose', 'pe.why.draw', 'pe.why.cleaned', 'pe.why.cropped', 'pe.why.spread', 'pe.why.level', 'pe.why.resize']);
-const peOf = (a, b) => a + ' / ' + b;          // a position or a count, said one way everywhere: "1 / 3" (the bar's "3 / 3 selected" and the large view's page)
 function peTip(sel, key) {          // a greyed button's tooltip: set from a reason, cleared when the reason goes
   const b = typeof sel === 'string' ? $(sel) : sel; if (!b) return;
   if (key) { b.title = tx(key); b.dataset.tipWhy = '1'; } else if (b.dataset.tipWhy) { b.title = ''; delete b.dataset.tipWhy; }

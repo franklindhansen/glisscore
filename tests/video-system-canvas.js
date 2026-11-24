@@ -82,11 +82,11 @@ function staffPage(doc, n) {
     const cv = document.querySelector('#selCv'), geo = SEL.geo, pa = geo.pa, ctx = cv.getContext('2d'), px = (x, y) => Array.from(ctx.getImageData(Math.round(geo.ox + x * geo.u), Math.round(geo.oy + y * geo.u), 1, 1).data), r = SYS.byPage.get(geo.idx).systems, nb = r[1];
     const rowSpread = (y0, y1) => { const v = []; for (let y = y0; y < y1; y += 0.004) for (let x = nb.left * pa + 0.02; x < nb.right * pa - 0.02; x += 0.01) v.push(px(x, y)[0]); return Math.max(...v) - Math.min(...v); };
     const corner = px(0.02 * pa, 0.01), inner = px(pa - 0.02 * pa, 0.99);
-    return { corner, inner, ink: rowSpread(nb.top, nb.bottom), fits: geo.ox >= 0 && geo.oy >= 0 && geo.ox + pa * geo.u <= geo.w + 1 && geo.oy + geo.u <= geo.h + 1, margin: Math.min(geo.ox, geo.oy) > 6 };
+    return { corner, inner, ink: rowSpread(nb.top, nb.bottom), fits: geo.ox >= 0 && geo.oy >= 0 && geo.ox + pa * geo.u <= geo.w + 1 && geo.oy + geo.u <= geo.h + 1, margin: geo.oy >= 0 && geo.oy <= 3 * geo.k };
   });
   if (process.env.SHOTS) { await p.locator('#stageWrap').screenshot({ path: process.env.SHOTS + '/stage.png' }); }
   ok('the page is plain: white paper, a neighbor system as sharp as the current one, nothing dimmed', pl.corner[0] > 240 && pl.inner[0] > 240 && pl.ink > 150, JSON.stringify(pl));
-  ok('the page fits its pane with a small margin', pl.fits && pl.margin, JSON.stringify(pl));
+  ok('the page fills its pane, keeping only the shared inset', pl.fits && pl.margin, JSON.stringify(pl));
   const sizes = [];
   for (const [pg, no] of [[0, 0], [0, 2], [1, 0], [3, 0]]) {
     await p.evaluate(([pg, no]) => { const r = SYS.byPage.get(pg); Transport.seek(selTimeOf(sysKey(pg, Math.min(no, r.systems.length - 1)))); }, [pg, no]); await p.waitForTimeout(500);

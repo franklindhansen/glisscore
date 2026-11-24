@@ -771,5 +771,62 @@ function resampled(read, info, outRate, seconds) {
     }
   };
 }
-G.KFX = { SHAPES, FADE_DEFAULT, fadeShape, HumFind, humBands, nrHum, NoiseFloor, nrTab, nrFFTn, nrBinsN, nrNatSetup, nrNatGain, nrNatStep, chain, plain, bqCoef, bqMatched, bqMag, eqTrim, eqSections, eqPlace, eqMS, eqCurveBands, EQ_CURVE_F, eqDynOk, eqDynSpec, eqDynRun, EQ_DYN_ST, plan, master, resampled, loudness, limitTo, binTop, limShape, Heights, Lim, TP_H };
+
+/* ---------------- Several recordings joined into one ----------------
+   The part list says, for each part, which recording it plays (k) and its in and out points in that recording's own frames (i may be below 0 and o past the end: the difference is silence).
+   joinPlan turns it into positions at the highest sample rate among the recordings; joinRead gives any stretch of the joined sound, from a reader of the recordings. The page's memory path and the disk store's worker
+   both run these two functions, so they give the same samples. Touching parts that have sound on both sides of the seam meet in an equal-power crossfade (SEAM_X seconds, half on each side); an edge with no sound beyond it (a whole file's start or end) or beside silence gets a short fade (SEAM_EDGE seconds).
+   The outer ends of the first and last part are never faded, so one file comes through as it is. */
+const SEAM_X = 0.020, SEAM_EDGE = 0.010;
+function joinPlan(srcs, parts) {
+  let sr = 0, ch = 1; for (const s of srcs) { if (s.sr > sr) sr = s.sr; if (s.ch > ch) ch = s.ch; }
+  const H = Math.round(SEAM_X * sr / 2), E = Math.round(SEAM_EDGE * sr); let p = 0;
+  const items = parts.map(q => {
+    const s = srcs[q.k], r = sr / s.sr, inT = r === 1 ? q.i : Math.round(q.i * r), outT = r === 1 ? q.o : Math.round(q.o * r), fT = r === 1 ? s.frames : Math.max(1, Math.ceil((s.frames / s.sr) * sr)), len = Math.max(0, outT - inT);
+    const it = { k: q.k, inT, outT, fT, len, p, xl: 0, xr: 0, fi: 0, fo: 0, rate: s.sr }; p += len; return it;
+  });
+  const live = items.filter(a => a.len > 0);
+  for (const a of live) { const real = Math.min(a.outT, a.fT) - Math.max(a.inT, 0); if (a.inT < 0) a.fi = Math.max(0, Math.min(E, real)); if (a.outT > a.fT) a.fo = Math.max(0, Math.min(E, real)); }
+  for (let j = 0; j + 1 < live.length; j++) {
+    const a = live[j], b = live[j + 1], aReal = a.outT <= a.fT, bReal = b.inT >= 0;
+    if (aReal && bReal && H > 0 && a.fT - a.outT >= H && b.inT >= H) { const h = Math.min(H, a.len >> 1, b.len >> 1); a.xr = b.xl = h; }          // a crossfade needs sound on both sides of the seam to cross: the earlier part's after, the later part's before
+    else { if (aReal) a.fo = Math.max(a.fo, Math.min(E, a.len)); if (bReal) b.fi = Math.max(b.fi, Math.min(E, b.len)); }          // two whole files (or a part next to silence): each fades at its own edge, so the seam is never a jump
+  }
+  return { sr, ch, frames: p, items };
+}
+function joinWeight(a, f) {
+  let w = 1;
+  if (a.xl && f < a.p + a.xl) w *= Math.sin(Math.PI / 2 * (f - (a.p - a.xl) + 0.5) / (2 * a.xl));
+  if (a.xr) { const e = a.p + a.len; if (f >= e - a.xr) w *= Math.cos(Math.PI / 2 * (f - (e - a.xr) + 0.5) / (2 * a.xr)); }
+  if (a.fi) { const rs = a.p + Math.max(0, -a.inT); if (f < rs + a.fi) w *= Math.sin(Math.PI / 2 * (f - rs + 0.5) / a.fi); }
+  if (a.fo) { const re = a.p + a.len - Math.max(0, a.outT - a.fT); if (f >= re - a.fo) w *= Math.cos(Math.PI / 2 * (f - (re - a.fo) + 0.5) / a.fo); }
+  return w;
+}
+/* frames at … at+n of the joined sound, one Float32Array per channel. readSrc(k, a, n) gives frames a … a+n of recording k at the joined rate, as { chans } or the channel arrays themselves, every frame inside the recording */
+async function joinRead(plan, readSrc, at, n) {
+  const out = []; for (let c = 0; c < plan.ch; c++) out.push(new Float32Array(n)); const end = at + n;
+  for (const a of plan.items) {
+    if (!a.len) continue;
+    const lo = Math.max(at, a.p - a.xl), hi = Math.min(end, a.p + a.len + a.xr); if (hi <= lo) continue;
+    const sLo = a.inT + (lo - a.p), rLo = Math.max(0, sLo), rHi = Math.min(a.fT, sLo + (hi - lo)); if (rHi <= rLo) continue;
+    let r = await readSrc(a.k, rLo, rHi - rLo); if (r && r.chans) r = r.chans;
+    const f0 = a.p + (rLo - a.inT), f1 = f0 + (rHi - rLo), plain = !a.xl && !a.xr && !a.fi && !a.fo;
+    for (let c = 0; c < plan.ch; c++) {
+      const x = r[Math.min(c, r.length - 1)], o = out[c];
+      if (plain) for (let f = Math.max(f0, lo); f < Math.min(f1, hi); f++) o[f - at] += x[f - f0];
+      else for (let f = Math.max(f0, lo); f < Math.min(f1, hi); f++) o[f - at] += x[f - f0] * joinWeight(a, f);
+    }
+  }
+  return out;
+}
+/* the stretches of the joined sound that are real sound, never inserted silence: [from, to] in joined frames, in order. The few milliseconds a seam fades or crossfades are left out too (they are the join, not the recording),
+   so the same files read the same with a gap between them or without one. The first part's start and the last part's end are never faded, so one file is all real sound. */
+function joinReal(plan) {
+  const out = [];
+  for (const a of plan.items) { if (!a.len) continue; const rs = a.p + Math.max(0, -a.inT) + (a.xl || a.fi), re = a.p + a.len - Math.max(0, a.outT - a.fT) - (a.xr || a.fo); if (re > rs) { const l = out[out.length - 1]; if (l && l[1] >= rs) l[1] = re; else out.push([rs, re]); } }
+  return out;
+}
+/* the part playing at a joined frame (the last one whose start is at or before it) */
+function joinAt(plan, f) { let k = 0; for (let j = 0; j < plan.items.length; j++) if (plan.items[j].len > 0 && plan.items[j].p <= f) k = j; return k; }
+G.KFX = { SHAPES, FADE_DEFAULT, fadeShape, HumFind, humBands, nrHum, NoiseFloor, nrTab, nrFFTn, nrBinsN, nrNatSetup, nrNatGain, nrNatStep, chain, plain, bqCoef, bqMatched, bqMag, eqTrim, eqSections, eqPlace, eqMS, eqCurveBands, EQ_CURVE_F, eqDynOk, eqDynSpec, eqDynRun, EQ_DYN_ST, plan, master, resampled, SEAM_X, SEAM_EDGE, joinPlan, joinRead, joinReal, joinAt, joinWeight, loudness, limitTo, binTop, limShape, Heights, Lim, TP_H };
 })(typeof self !== 'undefined' ? self : this);

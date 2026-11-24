@@ -46,7 +46,9 @@ const aeSame = (a, b) => Object.keys(AE_DEFAULT).every(k => k === 'fx' || k === 
 /* the saved Bypass is a flag for each tool that is left out; the draft keeps each one's signature, its settings as they are now */
 const bpFlags = bp => Object.keys(bp || {}).filter(k => bp[k]).reduce((o, k) => (o[k] = true, o), {});
 const bpFromFlags = (d, flags) => { const bp = {}; Object.keys(flags || {}).forEach(k => { if (flags[k] && Array.isArray(AE_BPSET[k])) bp[k] = aeBpSig(d, k); }); return bp; };
-const aeFromApp = () => { const d = { vStart: S.vStart, vEndSet: S.vEndSet, fx: fxClone(S.set.fx), bp: {} }; AE_SET.forEach(k => { d[k] = S.set[k]; }); d.audioFadeShape = aeShape(d.audioFadeShape); d.bp = bpFromFlags(d, S.set.bp); return d; };
+const aeFromApp = () => { const d = { vStart: S.vStart, vEndSet: S.vEndSet, fx: fxClone(S.set.fx), bp: {}, seam: aeSeamPack(S.set.parts, []) }; AE_SET.forEach(k => { d[k] = S.set[k]; }); d.audioFadeShape = aeShape(d.audioFadeShape); d.bp = bpFromFlags(d, S.set.bp); return d; };
+/* the draft's part list and the seam edits made on it (each a { at, cut } in audio time) are kept as one piece of text, so the draft's history treats a seam edit as one change */
+const aeSeamPack = (parts, log) => JSON.stringify({ parts, log }), aeSeamOf = d => JSON.parse(d.seam || aeSeamPack(S.set.parts, []));
 const aeFull = () => { const L = S.audio.duration, d = AE.d, vs = AE.dvs != null ? AE.dvs : d.vStart, ve = AE.dve != null ? AE.dve : aeEnd(d); return [Math.min(0, vs), Math.max(L, ve)]; };
 const aeRange = () => AE.rlo != null && AE.rhi != null ? [AE.rlo, AE.rhi] : (AE.zoom ? [AE.zoom.lo, AE.zoom.hi] : aeFull());          // what the waveform shows: everything, or the zoomed stretch          // the shown positions glide when the draft changes (undo, reset); while dragging they follow directly
 const hsSnap = (k, v) => { (TL.hs || (TL.hs = {}))[k] = { x: v, v: 0, t: v }; return v; };
@@ -89,7 +91,7 @@ function aeRecords(a, b) {
     [/^limiter$/, 'lim', () => b.limiter ? 'Limiter on' : 'Limiter off'], [/^audioFade/, 'fade', () => b.audioFades === false ? 'Fades off' : 'Fades'],
     [/^fx\.noise/, 'noise', () => 'Noise reduction'], [/^fx\.eq\.(on|lin|auto)/, 'eq', () => 'EQ ' + (b.fx.eq.on ? 'on' : 'off')], [/^fx\.spec\.on/, 'spec', () => 'Spectra'],
     [/^fx\.imager\.width/, 'width', () => 'Width ' + sg((im.width || 100) - 100)], [/^fx\.imager\.bw/, 'bw', () => 'Width by band'], [/^fx\.imager\.bal/, 'bal', () => 'Balance'], [/^fx\.imager\.monoBass/, 'bass', () => 'Center low notes'], [/^fx\.imager\.on$/, 'imager', () => 'Imager'],
-    [/^fx\.order/, 'order', () => 'Processing order']];
+    [/^fx\.order/, 'order', () => 'Processing order'], [/^seam$/, 'seam', () => 'Audio seam']];
   const recs = [], by = {};
   aeOps(a, b).forEach(op => {
     const p = op.path.join('.');
@@ -250,14 +252,17 @@ function aeDropPreview(d) { const n = d ? d.fx.noise : S.set.fx.noise; if (NRJ.p
 function aeLeave() {
   return AE.exporting ? askWarn('Close the editor?', 'Your audio is still being exported. Closing the editor now stops the export and nothing is saved.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
 }
-function closeAudioEditor() { if (AE.exporting) AE.expStop = true; aeHistOpen(false); edLeadStop('ae'); aeStop(); aeFsStop(); AE.fsBusy = false; if (AE.full) aeFsApply(false); sheetHide($('#audioDlg')); AE.d = null; }
+function closeAudioEditor() { if (S.audio && S.audio.parts && !partsSame(S.audio.parts, S.set.parts)) audioSwap(S.set.parts); if (AE.exporting) AE.expStop = true; aeHistOpen(false); edLeadStop('ae'); aeStop(); aeFsStop(); AE.fsBusy = false; if (AE.full) aeFsApply(false); sheetHide($('#audioDlg')); AE.d = null; }
 function aeApply() {
   if (AE.exporting) { aeLeave().then(ok => { if (ok) aeApply(); }); return; }
   const d = AE.d; aeStop();
-  const changed = !aeSame(d, AE.base);
+  const sm = aeSeamOf(d), seamChanged = !partsSame(sm.parts, S.set.parts), changed = !aeSame(d, AE.base) || seamChanged;
   if (changed) {
     pushHistory();
     S.vStart = d.vStart; S.vEndSet = d.vEndSet; AE_SET.forEach(k => { S.set[k] = d[k]; }); S.set.fx = fxClone(d.fx); S.set.bp = bpFlags(d.bp);
+    if (seamChanged) {          // what the draft's seam edits moved: the turns, the credits end, the playhead (the trim and the Spectra edits are already the draft's)
+      const fn = t => sm.log.reduce((v, e) => seamMap(e)(v), t); S.set.parts = sm.parts.map(q => Object.assign({}, q)); S.turns = S.turns.map(fn); if (S.creditsEnd != null) S.creditsEnd = fn(S.creditsEnd); S.time = fn(S.time); if (S.savedTurns) S.savedTurns.turns = S.savedTurns.turns.map(fn);
+    }
     S.time = clamp(S.time, S.vStart, vEnd());
     normalizeTurns(); onTurnsChanged(); onTrimChanged(); syncControls(); saveSettings(); stageDirty = true;
     TL.staticDirty = true;
@@ -337,6 +342,7 @@ function aeNormUI(d) {
   if (mode === 'loud' || AE.tool === 'level') loudWant(d);
 }
 function aeRefresh() {
+  aeSeamSync();
   aeDropPreview(AE.d);          // a removal that is no longer wanted (Reduction set to Off, a slider moved on, Bypass pressed) stops at once, and its bar goes
   const d = AE.d, L = S.audio.duration, end = aeEnd(d), hd = aeHeard(d);          // hd: the draft as it is heard; every reading and picture of what runs reads hd, the controls keep d
   $('#aeStart').textContent = fmt(d.vStart); $('#aeEnd').textContent = fmt(end);
@@ -677,7 +683,7 @@ function aeDraw() {
   const cv = $('#aeCanvas'), c = cv.getContext('2d'), W = AE.cw = cv.clientWidth, H = cv.clientHeight, Hc = Math.max(60, H - aeInsetNow()), d = AE.d, hd = aeHeard(d), C = TL.C, L = S.audio.duration, endT = aeEnd(d);
   if (AE.cyHc !== Hc) { AE.cyHc = Hc; aeNotePlace(); }          // the note's place follows the picture's height (a resize, full screen, the transport's inset)
   const dvs = AE.dvs = AE.drag ? hsSnap('ae-vs', d.vStart) : hsGet('ae-vs', d.vStart), end = AE.dve = AE.drag ? hsSnap('ae-ve', endT) : hsGet('ae-ve', endT);
-  { const tg = AE.zoom ? [AE.zoom.lo, AE.zoom.hi] : aeFull(), still = AE.drag || AE.scrub || AE.nsDrag || AE.zdrag; AE.rlo = still ? hsSnap('ae-rlo', tg[0]) : hsGet('ae-rlo', tg[0]); AE.rhi = still ? hsSnap('ae-rhi', tg[1]) : hsGet('ae-rhi', tg[1]); }
+  { const tg = AE.sdrag ? [AE.sdrag.lo, AE.sdrag.hi] : AE.zoom ? [AE.zoom.lo, AE.zoom.hi] : aeFull(), still = AE.drag || AE.scrub || AE.nsDrag || AE.zdrag || AE.sdrag; /* while a seam grip moves the picture holds its scale, so the grip stays under the pointer */ AE.rlo = still ? hsSnap('ae-rlo', tg[0]) : hsGet('ae-rlo', tg[0]); AE.rhi = still ? hsSnap('ae-rhi', tg[1]) : hsGet('ae-rhi', tg[1]); }
   const pk0 = S.audio.peaks, pk = aePeakMorph(aeShownPeaks(hd)), cap = limOn(hd) ? Math.pow(10, (LIM_CEIL - LIM_GUARD) / 20) : 0, G = hsGet('ae-lv', AE.G || 1), cy = aeCy(Hc), half = (Hc - AE_RULER) / 2 - 8, x0 = AE_PAD, x1 = W - AE_PAD, changed = Math.abs(G - 1) > 0.01 || pk !== pk0, e = clamp(hsGet('ae-vt', AE.view === 'spec' ? 1 : 0), 0, 1), showSpec = AE.view === 'spec' || e > 0.004, showWave = AE.view !== 'spec' || e < 0.996, specOn = showSpec && !!AE.spec;          // e: how far the picture has turned from the waveform (0) to the spectrum (1)
   // the base pictures (the waveform and the spectrum, each on its own canvas): redrawn only when something they show has changed
   const baseOf = (slot, sp) => {
@@ -706,6 +712,7 @@ function aeDraw() {
   // the parts that will not be used
   const xs = aeX(dvs), xe = aeX(end); c.fillStyle = 'rgba(8,10,20,.34)';
   if (xs > x0) c.fillRect(0, 0, xs, Hc); if (xe < x1) c.fillRect(xe, 0, W - xe, Hc);
+  aeSeams(c, Hc, C);
 
   // the volume envelope: where the fades take the sound down. It follows the fade settings as they change (length and curve glide), and a faint veil dims the part of the wave the fades remove
   { const fe = aeFadeFn(hd, true), lim = Math.max(0, (end - dvs) / 2), Li = Math.min(fe.Li, lim), Lo = Math.min(fe.Lo, lim); if (Li > 0.001 || Lo > 0.001) {
@@ -733,6 +740,55 @@ function aeDraw() {
   // the playhead is the top layer: one unbroken line from its head in the ruler to the bottom edge, over the lines and the tabs
   { const px = aeX(AE.pos); c.fillStyle = C.play; c.fillRect(px - 1, 0, 2, Hc); c.beginPath(); c.moveTo(px - 5, 0); c.lineTo(px + 5, 0); c.lineTo(px, 8); c.closePath(); c.fill(); }
 }
+/* the audio follows the draft's part list (an Undo, a Redo, or a step in the History window brings an earlier one back) */
+function aeSeamSync() {
+  if (!AE.d || !S.audio || !S.audio.parts || AE.sdrag) return; const want = aeSeamOf(AE.d).parts; if (partsSame(want, S.audio.parts)) { AE.swapWant = ''; return; }
+  const key = JSON.stringify(want); if (AE.swapWant === key) return; AE.swapWant = key; audioSwap(want, true);
+}
+/* a seam grip moved: the part list, the preview of its audio, and what the draft keeps in time (the trim, the Spectra edits, the manual noise stretch, the playhead) moved with the music; the audio is built a moment later */
+function aeSeamMove(x, to) {          // to: a part list to go to, in place of the pointer's place
+  const s = AE.sdrag, d = AE.d, parts = to || seamParts(s.base, s.plan0, s.k, s.side, aeT(x) - s.t0); if (partsSame(parts, S.audio.parts)) return;
+  const a = audioPreview(s.a0, parts), e = seamEdit(s.plan0, a.plan, s.k, s.side), fn = seamMap(e);
+  s.moved = true; S.audio = a;
+  d.vStart = s.vs < 0 ? s.vs : fn(s.vs); d.vEndSet = s.ve == null ? null : fn(s.ve);
+  d.fx.spec.edits = s.edits.map(q => Object.assign({}, q, { a: fn(q.a), b: fn(q.b) })).filter(q => q.b - q.a > 0.001); d.fx.spec.on = d.fx.spec.edits.length > 0;
+  if (s.ns) { AE.nsel = { a: fn(s.ns.a), b: fn(s.ns.b) }; AE.nsShow = AE.nsel; if (AE.nsel.b - AE.nsel.a < 0.05) AE.nsel = null; }
+  AE.pos = fn(s.pos); d.seam = aeSeamPack(parts, s.log.concat([e]));
+  aeRefresh(); aeLive(); aeAnim(); clearTimeout(s.swapT); s.swapT = setTimeout(() => audioSwap(parts, true), 160);
+}
+function aeSeamEnd() {
+  const s = AE.sdrag; AE.sdrag = null; clearTimeout(s.swapT);
+  if (!s.moved) AE.undo.pop(); else audioSwap(aeSeamOf(AE.d).parts, true);
+  aeRefresh(); aeAnim();
+}
+/* a press on a seam's grip: one step of the editor's Undo (taken back if the grip does not move), and what the draft keeps in time, as it was */
+function aeSeamGrab(sg, x) {
+  if (AE.playing) aeStop(); aePush(); const d0 = AE.d, ns = AE.nsel;          // the sound is built again under the grip, so playing stops
+  AE.sdrag = { lo: AE.rlo, hi: AE.rhi, k: sg.k, side: sg.side, t0: aeT(x), a0: S.audio, base: S.audio.parts.map(q => Object.assign({}, q)), plan0: S.audio.plan, log: aeSeamOf(d0).log, vs: d0.vStart, ve: d0.vEndSet, edits: d0.fx.spec.edits.map(q => Object.assign({}, q)), ns: ns ? { a: ns.a, b: ns.b } : null, pos: AE.pos, moved: false };
+}
+/* the seam grips on the waveform (the shared grip painter, as the timeline's): the earlier part's end with its tab before the line, the later part's start with its tab after it */
+const aeSeamGrips = () => seamEdges().map(e => Object.assign({ x: aeX(e.t) }, e));
+function aeHitSeam(x, y, Hc) {
+  if (!S.audio || y < AE_RULER || y > Hc) return null; let best = null, bd = 9.5;
+  for (const g of aeSeamGrips()) { const off = Math.abs(x - g.x); if (off <= bd && (g.side === 'L' ? x <= g.x + 2 : x >= g.x - 2) && (!best || off < bd)) { bd = off; best = g; } }
+  return best;
+}
+/* several files: a division where each part starts, and each part's name along the top of its stretch (a single file shows neither) */
+function aeSeams(c, Hc, C) {
+  const live = audLive(); if (live.length < 2) return;
+  c.save(); c.font = aeFont('caption', '600'); c.textBaseline = 'top';
+  live.forEach(({ it, j }, k) => {
+    const [a, b] = audPartSpan(it), xa = aeX(a), xb = aeX(b); if (xb < 0 || xa > AE.cw) return;
+    c.save(); c.beginPath(); c.rect(Math.max(0, xa), AE_RULER, Math.max(0, Math.min(xb, AE.cw) - Math.max(0, xa)), Hc - AE_RULER); c.clip();
+    c.fillStyle = C.muted; c.fillText((k + 1) + '. ' + fileBase(S.audio.parts[j].n), Math.max(xa, 0) + cvNum('--gap-head'), AE_RULER + cvNum('--gap-label') + 2); c.restore();
+  });
+  c.restore();
+  const act = AE.sdrag, tabCy = AE_RULER + TL_GRIP.h / 2 + cvNum('--gap-tight') + 2 + cvNum('--type-caption') + 4;          // the tabs sit under the names
+  for (const g of aeSeamGrips()) {
+    if (g.x < -14 || g.x > AE.cw + 14) continue; const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!AE.hoverSeam && AE.hoverSeam.k === g.k && AE.hoverSeam.side === g.side);
+    tlGrip(c, Math.round(g.x), g.side === 'L' ? -1 : 1, hsGet('ae-seam-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1), hot, Hc - 1, AE_RULER, tabCy);
+  }
+}
 /* dragging the handles (staying inside the audio, with a snap at its ends) */
 function aeHit(x) { const d = AE.d, xs = aeX(d.vStart), xe = aeX(aeEnd(d)); if (x >= xs - 10 && x <= xs + 14) return 'start'; if (x >= xe - 14 && x <= xe + 10) return 'end'; return null; }
 function aeBindCanvas() {
@@ -741,7 +797,10 @@ function aeBindCanvas() {
   const barDrag = e => { const [flo, fhi] = aeFull(), r = AE.zoom; if (!r) return; const span = r.hi - r.lo, t = flo + (pt(e) - AE_PAD) / (aeW() - 2 * AE_PAD) * (fhi - flo); aeZoomSet(t - span / 2, t + span / 2, true); };
   cv.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !AE.d) return; if (AE.zoom && e.clientY - cv.getBoundingClientRect().top > aeHc() - 12 && e.clientY - cv.getBoundingClientRect().top < aeHc()) { cv.setPointerCapture(e.pointerId); AE.zdrag = true; barDrag(e); return; }
-    const w = aeHit(pt(e));
+    const w = aeHit(pt(e)), sg = !w ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null;
+    if (sg) {          // a seam's grip: moves the edge of the part it belongs to, inside the draft
+      cv.setPointerCapture(e.pointerId); aeSeamGrab(sg, pt(e)); aeAnim(); return;
+    }
     if (!w && spInSpec()) { const H = aeHc(), y = e.clientY - cv.getBoundingClientRect().top, x = pt(e), hit = spHit(x, y, H); if (SP.arm || hit >= 0) { cv.setPointerCapture(e.pointerId); SP.drag = { x0: x, y0: y, x, y, moved: false, hit }; return; } }
     if (!w && AE.tool === 'noise' && AE.nsArm) { const t0 = clamp(aeT(pt(e)), 0, S.audio.duration); cv.setPointerCapture(e.pointerId); AE.nsDrag = { t0, x0: pt(e), moved: false }; return; }
     if (!w) { const t = aeT(pt(e)), d = AE.d; if (t >= Math.max(0, d.vStart) && t <= Math.min(aeEnd(d), S.audio.duration)) { cv.setPointerCapture(e.pointerId); AE.scrub = { wasPlaying: AE.playing }; if (AE.playing) aeStop(); aeSeek(t); } return; }
@@ -750,19 +809,20 @@ function aeBindCanvas() {
   cv.addEventListener('pointermove', e => {
     if (!AE.d) return; const x = pt(e), dr = AE.drag, L = S.audio.duration; AE.mxy = { x, y: e.clientY - cv.getBoundingClientRect().top }; if (AE.view === 'spec') aeAnim();
     if (AE.zdrag) { barDrag(e); return; }
-    if (SP.drag) { const dr = SP.drag; dr.x = x; dr.y = AE.mxy.y; if (!dr.moved && Math.hypot(dr.x - dr.x0, dr.y - dr.y0) > 4) dr.moved = true; aeAnim(); return; }
-    if (AE.nsDrag) { const nd = AE.nsDrag; if (!nd.moved && Math.abs(x - nd.x0) < 4) return; nd.moved = true; const t = clamp(aeT(x), 0, L); AE.nsel = { a: Math.min(nd.t0, t), b: Math.max(nd.t0, t) }; AE.nsBy = 'hand'; aeNrPanel(); aeDraw(); aeAnim(); return; }
+    if (AE.sdrag) { aeSeamMove(x); return; }
+    if (SP.drag) { const dr = SP.drag; dr.x = x; dr.y = AE.mxy.y; if (!dr.moved && Math.hypot(dr.x - dr.x0, dr.y - dr.y0) >= DRAG_PX) dr.moved = true; aeAnim(); return; }
+    if (AE.nsDrag) { const nd = AE.nsDrag; if (!nd.moved && Math.abs(x - nd.x0) < DRAG_PX) return; nd.moved = true; const t = clamp(aeT(x), 0, L); AE.nsel = { a: Math.min(nd.t0, t), b: Math.max(nd.t0, t) }; AE.nsBy = 'hand'; aeNrPanel(); aeDraw(); aeAnim(); return; }
     if (AE.scrub) { aeSeek(aeT(x)); return; }
-    if (!dr) { const h = aeHit(x); if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
+    if (!dr) { const h = aeHit(x), sh = !h ? aeHitSeam(x, AE.mxy.y, aeHc()) : null; if ((sh ? sh.k + sh.side : '') !== (AE.hoverSeam ? AE.hoverSeam.k + AE.hoverSeam.side : '')) { AE.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; aeAnim(); } if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h || sh ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
     let t = aeT(x) + dr.dx; const d = AE.d, st = Math.max(0, d.vStart), en = Math.min(aeEnd(d), L);
     const stop = aeTrimStop(dr.which, t, d); t = stop.t; if (stop.turn) { if (!dr.said) { dr.said = true; aeTrimSaid(dr.which, stop); } else { clearTimeout(AE.stopT); AE.stopT = setTimeout(aeStopClear, AE_NOTE_MS); } }
     if (dr.which === 'start') { t = clamp(t, 0, en - 1); if (Math.abs(aeX(t) - aeX(0)) <= 8) t = 0; if (t !== d.vStart) { d.vStart = t; dr.moved = true; } }
     else { t = clamp(t, st + 1, L); if (Math.abs(aeX(t) - aeX(L)) <= 8) t = L; const nv = t >= L - 1e-6 ? null : t; if (nv !== d.vEndSet) { d.vEndSet = nv; dr.moved = true; } }
     aeRefresh();
   });
-  const end = () => { if (SP.drag) { const dr = SP.drag; SP.drag = null; const H = aeHc(); if (dr.moved) { if (!(SP.arm && spCommit(dr, H))) aeAnim(); } else if (dr.hit >= 0) { SP.sel = dr.hit; spPanel(); aeAnim(); } else { SP.sel = -1; spPanel(); aeSeek(aeT(dr.x0)); } return; } if (AE.zdrag) { AE.zdrag = false; return; } if (AE.nsDrag) { const nd = AE.nsDrag; AE.nsDrag = null; if (!nd.moved) aeSeek(nd.t0); else if (AE.nsel && AE.nsel.b - AE.nsel.a < 0.05) AE.nsel = null; else if (AE.nsel) { if (AE.nsel.b - AE.nsel.a < NR_MIN) aeNote(tx('ae.nr.short', { s: NR_MIN })); } aeRefresh(); return; } if (AE.scrub) { const w = AE.scrub.wasPlaying; AE.scrub = null; if (w) aePlay(); return; } const dr = AE.drag; if (!dr) return; AE.drag = null; if (!dr.moved) AE.undo.pop(); aeRefresh(); aeAnim(); };
+  const end = () => { if (AE.sdrag) { aeSeamEnd(); return; } if (SP.drag) { const dr = SP.drag; SP.drag = null; const H = aeHc(); if (dr.moved) { if (!(SP.arm && spCommit(dr, H))) aeAnim(); } else if (dr.hit >= 0) { SP.sel = dr.hit; spPanel(); aeAnim(); } else { SP.sel = -1; spPanel(); aeSeek(aeT(dr.x0)); } return; } if (AE.zdrag) { AE.zdrag = false; return; } if (AE.nsDrag) { const nd = AE.nsDrag; AE.nsDrag = null; if (!nd.moved) aeSeek(nd.t0); else if (AE.nsel && AE.nsel.b - AE.nsel.a < 0.05) AE.nsel = null; else if (AE.nsel) { if (AE.nsel.b - AE.nsel.a < NR_MIN) aeNote(tx('ae.nr.short', { s: NR_MIN })); } aeRefresh(); return; } if (AE.scrub) { const w = AE.scrub.wasPlaying; AE.scrub = null; if (w) aePlay(); return; } const dr = AE.drag; if (!dr) return; AE.drag = null; if (!dr.moved) AE.undo.pop(); aeRefresh(); aeAnim(); };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  cv.addEventListener('pointerleave', () => { AE.mxy = null; if (!AE.drag && AE.hover) AE.hover = null; aeAnim(); });
+  cv.addEventListener('pointerleave', () => { AE.mxy = null; if (!AE.drag && AE.hover) AE.hover = null; AE.hoverSeam = null; aeAnim(); });
   cv.addEventListener('wheel', e => {
     if (!AE.d) return; const x = pt(e);
     if (e.ctrlKey || e.metaKey) { e.preventDefault(); e.stopPropagation(); aeZoomBy(Math.exp(clamp(-e.deltaY * 0.01, -0.7, 0.7)), aeT(x), true); }
@@ -771,8 +831,10 @@ function aeBindCanvas() {
   let gScale = 1;
   window.addEventListener('gesturestart', e => { if ($('#audioDlg').hidden) return; e.preventDefault(); gScale = 1; });
   window.addEventListener('gesturechange', e => { if ($('#audioDlg').hidden || !AE.d) return; e.preventDefault(); aeZoomBy(e.scale / gScale, AE.pos, true); gScale = e.scale; });
-  cv.addEventListener('dblclick', e => {         // double-click a handle: back to the audio's own start or end
-    const w = aeHit(pt(e)); if (!w || !AE.d) return; const d = AE.d;
+  cv.addEventListener('dblclick', e => {         // double-click a handle: back to the audio's own start or end; double-click a seam's grip: that one edge back at its file's own edge
+    if (!AE.d) return;
+    { const sg = !aeHit(pt(e)) ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null; if (sg) { const parts = seamHome(S.audio.parts, S.audio.plan, sg.k, sg.side); if (parts) { aeSeamGrab(sg, pt(e)); aeSeamMove(pt(e), parts); aeSeamEnd(); } return; } }
+    const w = aeHit(pt(e)); if (!w) return; const d = AE.d;
     if (w === 'start' ? d.vStart === 0 : d.vEndSet == null) return; aePush(); if (w === 'start') d.vStart = 0; else d.vEndSet = null; aeRefresh();
   });
 }
@@ -1321,7 +1383,7 @@ async function aeExportFlac(d, ui) {
   ui('Processing', 1);
   const si = FLAC.streamInfo(sr, ch, bits, total, minF === 1e9 ? 0 : minF, maxF, !!tg); let file = null;
   if (dk) { await flush(); await wr.done(); await DISK.fileWrite(0, si.slice().buffer); file = await DISK.fileDone(); } else { parts[0] = si; if (tg) parts.splice(1, 0, FLAC.comments(tg)); }
-  const name = ((S.credits.title.trim() || S.audio.name.replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.flac';
+  const name = ((S.credits.title.trim() || audName().replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.flac';
   await saveFile(file ? file.slice(0, file.size, 'audio/flac') : new Blob(parts, { type: 'audio/flac' }), name); toast(tx('ae.saved.flac', { len: fmt(ve - vs), bits }));
 }
 /* the header of a WAV file: RIFF as usual, or RF64 (the same layout with 64-bit sizes in a ds64 chunk) when the file is over 4GB; tail is what follows the sound (a pad byte and the tag chunks) */
@@ -1371,7 +1433,7 @@ async function aeExport() {
     ui('Processing', 1);
     if (extra && extra.length) { const t = new Uint8Array(tail); t.set(extra, pad); if (dk) await wr.put(t.buffer); else { if (pad) parts.push(new Uint8Array(1)); parts.push(extra); } }
     let file = null; if (dk) { await wr.done(); file = await DISK.fileDone(); }
-    const name = ((S.credits.title.trim() || S.audio.name.replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.wav';
+    const name = ((S.credits.title.trim() || audName().replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.wav';
     await saveFile(file ? file.slice(0, file.size, 'audio/wav') : new Blob(parts, { type: 'audio/wav' }), name); toast(tx('ae.saved.wav', { len: fmt(ve - vs), kind: bits === 32 ? '32-bit float' : bits + '-bit' }));
   } catch (e) { failed = e; if (AE.expStop) { toast(tx('ae.expstop')); if (S.audio && S.audio.disk) DISK.fileDrop(); } else { console.error(e); toast(tx(e && /changed while exporting/.test(e.message) ? 'ae.expchanged' : 'ae.expfail'), 'long'); } }
   finally { const stopped = AE.expStop; $('#aeExpStop').hidden = true; AE.expStop = false; AE.exporting = false; aeRunEnd(failed ? (stopped ? 'stopped' : 'error') : 'done'); btn.classList.remove('exporting'); btn.style.removeProperty('--p'); lb.textContent = label; }
@@ -1412,7 +1474,7 @@ async function aeExportM4a(d, ui) {
   AE.m4aLast = { top: made.top, trim: made.trim || 1 };          // for checks
   const mx = made.mx, tg = aeTags(); if (tg) mx.setTags(tg);
   const blob = mx.finalize(); dbg('Audio export (M4A): asked the encoder for ' + cfg.bitrate / 1000 + ' kbps, it produced about ' + Math.round(mx.audioKbps()) + ' kbps');
-  const name = ((S.credits.title.trim() || S.audio.name.replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.m4a';
+  const name = ((S.credits.title.trim() || audName().replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio') + ' - Audio.m4a';
   await saveFile(blob, name); toast(kbps === want ? tx('ae.saved.m4a', { len: fmt(ve - vs) }) : tx('ae.saved.m4alow', { len: fmt(ve - vs), got: kbps, want }), kbps === want ? undefined : 'long');
 }
 /* ---------------- Audio Editor tools: the rail, EQ, and Imager ---------------- */
@@ -1451,7 +1513,7 @@ function aeQuickKick() {
 let aeNormMemo = { k: '', pk: null };
 function aeLevelPeaks(d) {
   const pk = aePeaks(d); if (d.audioFades === false) return pk;
-  const vs = d.vStart, ve = aeEnd(d), key = [pk.length, TP_VER, pk[0], pk[pk.length >> 1], vs, ve, d.audioFadeLen, d.audioFadeOutLen, d.audioFadeShape, S.audio.name, fxKey(d.fx)].join('|');
+  const vs = d.vStart, ve = aeEnd(d), key = [pk.length, TP_VER, pk[0], pk[pk.length >> 1], vs, ve, d.audioFadeLen, d.audioFadeOutLen, d.audioFadeShape, audTag(), fxKey(d.fx)].join('|');
   if (aeNormMemo.k !== key) { const o = new Float32Array(pk.length); for (let i = 0; i < pk.length; i++) o[i] = pk[i] * Math.max(aeF(d, vs, ve, i / 100), aeF(d, vs, ve, (i + 1) / 100)); aeNormMemo = { k: key, pk: o }; }
   return aeNormMemo.pk;
 }
@@ -1711,16 +1773,17 @@ async function aeDynAuto(i, quiet) {
   try {
     const sr = audSr(), nch = fxChannels(), sp = KFX.eqDynSpec(Object.assign({}, b, { dyn: { thr: 0, range: -6 } }), sr, 1), sc = sp.sc, place = KFX.eqPlace(b, nch), a0 = Math.floor(Math.max(0, d.vStart) * sr), a1 = Math.min(audLen(), Math.floor(aeEnd(d) * sr)), hist = new Float64Array(240), CH = 1 << 17;
     let t = [0, 0, 0, 0], u = [0, 0, 0, 0], p = 0, cnt = 0, total = 0, tick = performance.now();
-    for (let at = a0; at < a1; at += CH) {
-      const n = Math.min(CH, a1 - at); let L, R; if (S.audio.disk) { const r = await DISK.read(at, n); L = r.chans[0]; R = r.chans[1] || null; } else { const bf = S.audio.buffer; L = bf.getChannelData(0).subarray(at, at + n); R = nch > 1 ? bf.getChannelData(1).subarray(at, at + n) : null; }
-      if (!AE.d || AE.d !== d) return;
+    const segs = audRealIn(a0, a1), real = segs.reduce((t, g) => t + g[1] - g[0], 0); let done = 0;          // only the real sound is judged, never silence added between parts
+    for (const [s0, s1] of segs) for (let at = s0; at < s1; at += CH) {
+      const n = Math.min(CH, s1 - at); let L, R; if (S.audio.disk) { const r = await DISK.read(at, n); L = r.chans[0]; R = r.chans[1] || null; } else { const bf = S.audio.buffer; L = bf.getChannelData(0).subarray(at, at + n); R = nch > 1 ? bf.getChannelData(1).subarray(at, at + n) : null; }
+      if (!AE.d || AE.d !== d) return; done += n;
       for (let k = 0; k < n; k++) {
         let xa = L[k], xb = R ? R[k] : 0; if (R && nch === 2 && place === 'mid') { xa = (xa + xb) / 2; xb = 0; } else if (R && nch === 2 && place === 'side') { xa = (xa - xb) / 2; xb = 0; }
         const ya = sc[0] * xa + sc[1] * t[0] + sc[2] * t[1] - sc[3] * t[2] - sc[4] * t[3]; t[1] = t[0]; t[0] = xa; t[3] = t[2]; t[2] = ya; let e = ya * ya;
         if (R && (place === 'st' || nch !== 2)) { const yb = sc[0] * xb + sc[1] * u[0] + sc[2] * u[1] - sc[3] * u[2] - sc[4] * u[3]; u[1] = u[0]; u[0] = xb; u[3] = u[2]; u[2] = yb; e = (e + yb * yb) / 2; }
         p += (e - p) * sp.kp; if (++cnt >= 16) { cnt = 0; const lv = 10 * Math.log10(p + 1e-14) + 3.0103; if (lv > -110) { hist[Math.min(239, Math.max(0, Math.round((lv + 120) * 2)))]++; total++; } }
       }
-      aeWait(stage, clamp((at + n - a0) / Math.max(1, a1 - a0), 0, 0.99), 'auto');
+      aeWait(stage, clamp(done / Math.max(1, real), 0, 0.99), 'auto');
       if (performance.now() - tick > 8) { await new Promise(r => setTimeout(r, 0)); tick = performance.now(); }
     }
     aeWait(stage, 0.99, 'auto'); const spent = performance.now() - t00; if (spent < 400) await new Promise(r => setTimeout(r, 400 - spent));          // a short recording is read in a blink; the bar stays long enough to be seen
@@ -1787,7 +1850,7 @@ function imSummary(pl, pr, blk) {
   return n && tl > 0 && tr > 0 ? { l: tl / n, r: tr / n, db: 10 * Math.log10(tl / tr), ldb: 10 * Math.log10(tl / n / (blk / 2)), rdb: 10 * Math.log10(tr / n / (blk / 2)) } : null;
 }
 function imMeasure() {
-  const d = AE.d, key = S.audio.name + '|' + d.vStart + '|' + aeEnd(d); if (AE.lrKey === key && AE.lr) return AE.lr;
+  const d = AE.d, key = audTag() + '|' + d.vStart + '|' + aeEnd(d); if (AE.lrKey === key && AE.lr) return AE.lr;
   if (S.audio.disk) { if (audCh() < 2) return (AE.lr = null); imMeasureDisk(key, d); return AE.lrKey === key ? AE.lr : null; }          // read from the disk store a little at a time; the panel fills in when it is done
   const buf = S.audio.buffer, sr = buf.sampleRate; if (buf.numberOfChannels < 2) return (AE.lr = null);
   const a = Math.max(0, Math.floor(d.vStart * sr)), e = Math.min(buf.length, Math.floor(aeEnd(d) * sr)), L = buf.getChannelData(0), R = buf.getChannelData(1), blk = Math.floor(sr / 10), pl = [], pr = [];
@@ -2304,11 +2367,11 @@ function fftIn(re, im) {
 }
 const curveCenter = a => { let m = 0; for (let i = 0; i < a.length; i++) m += a[i]; m /= a.length; const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] - m; return o; };
 /* the average level at each point of the EQ's frequency axis (dB, centered on zero so the overall loudness doesn't matter) */
-function avgCurve(chans, from, to, sr) {
-  const N = FFT_N, T = fftTables(), len = to - from; if (len < N) return null;
+function avgCurve(chans, from, to, sr, own) {
+  const N = FFT_N, T = fftTables(), map = own ? audRealMap(from, to, N) : null, len = map ? map.len : to - from; if (len < N) return null;          // own: the recording's own sound, read where it is real
   const step = Math.max(N / 2, (len - N) / 399), pw = new Float64Array(N / 2 + 1), re = new Float64Array(N), im = new Float64Array(N); let used = 0;
-  for (let pos = from; pos + N <= to; pos += step) {
-    const p0 = Math.floor(pos); let e = 0;
+  for (let v = 0; v + N <= len; v += step) {
+    const p0 = Math.floor(map ? map.at(v) : from + v); let e = 0;
     for (let i = 0; i < N; i++) { let v = 0; for (let c = 0; c < chans.length; c++) v += chans[c][p0 + i]; v = v / chans.length * T.w[i]; re[i] = v; im[i] = 0; e += v * v; }
     if (e < 1e-6) continue;           // silence says nothing about the sound
     fftIn(re, im); for (let k = 0; k <= N / 2; k++) pw[k] += re[k] * re[k] + im[k] * im[k]; used++;
@@ -2328,10 +2391,10 @@ function avgFinish(pw, used, sr) {
 }
 /* the same for a recording on the disk store: each slice is read from it (the slices are spread over the part you keep, at most about 400, so it is a few seconds whatever the length) */
 async function avgCurveDisk(from, to, sr, nch, tick) {
-  const N = FFT_N, T = fftTables(), len = to - from; if (len < N) return null;
+  const N = FFT_N, T = fftTables(), map = audRealMap(from, to, N), len = map.len; if (len < N) return null;
   const step = Math.max(N / 2, (len - N) / 399), pw = new Float64Array(N / 2 + 1), re = new Float64Array(N), im = new Float64Array(N); let used = 0, n = 0;
-  for (let pos = from; pos + N <= to; pos += step) {
-    const p0 = Math.floor(pos), chans = (await DISK.read(p0, N)).chans; let e = 0; n++;
+  for (let v = 0; v + N <= len; v += step) {
+    const p0 = Math.floor(map.at(v)), chans = (await DISK.read(p0, N)).chans; let e = 0; n++;
     for (let i = 0; i < N; i++) { let v = 0; for (let c = 0; c < nch; c++) v += chans[c][i]; v = v / nch * T.w[i]; re[i] = v; im[i] = 0; e += v * v; }
     if (e >= 1e-6) { fftIn(re, im); for (let k = 0; k <= N / 2; k++) pw[k] += re[k] * re[k] + im[k] * im[k]; used++; }
     if (tick && n % 20 === 0) await tick();
@@ -2391,7 +2454,7 @@ function aeOwnCurveA() {
 }
 function aeOwnCurve() {
   const d = AE.d, buf = S.audio.buffer, sr = buf.sampleRate, from = Math.floor(Math.max(0, d.vStart) * sr), to = Math.floor(Math.min(aeEnd(d), S.audio.duration) * sr), key = from + '|' + to, m = AE.match || (AE.match = {});
-  if (m.ownKey !== key) { const ch = []; for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) ch.push(buf.getChannelData(c)); m.own = avgCurve(ch, from, to, sr); m.ownKey = key; }
+  if (m.ownKey !== key) { const ch = []; for (let c = 0; c < Math.min(2, buf.numberOfChannels); c++) ch.push(buf.getChannelData(c)); m.own = avgCurve(ch, from, to, sr, true); m.ownKey = key; }
   return m.own;
 }
 async function aeMatchTarget() {
@@ -2453,7 +2516,7 @@ function aeMatchBind() {
   $('#aeRefBands').addEventListener('click', aeMatchToBands);
   $('#aeRefSave').addEventListener('click', async () => {
     let c = null; try { c = await aeOwnCurveA(); } catch (e) { console.error(e); } if (!c) { toast(tx('ae.nosound')); return; }
-    const base = (S.credits.title.trim() || S.audio.name.replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio';
+    const base = (S.credits.title.trim() || audName().replace(/\.[^.]+$/, '') || 'Audio').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Audio';
     try { await saveFile(new Blob([curveToText(c, base)], { type: 'text/plain' }), base + ' - glisscore EQ profile.txt'); toast(tx('ae.profilesaved')); } catch (e) { toast(tx('ae.filefail'), 'long'); }
   });
   $('#aeMatchAmt').addEventListener('input', () => { aeMatchUi(); if (AE.match && AE.match.ref) aeMatchApply(true); });
@@ -2465,12 +2528,12 @@ function aeMatchBind() {
    the tone and the width, and Bypass with Match gain compares before and after. Noise reduction, Spectra, the trim, and the fades are left alone. */
 /* what is measured: the tone as EQ Match measures it, and in each of the Imager's three bands how far the side lies under the mid (dB).
    `read(pos, n)` gives the channels of n samples from pos (at once or as a promise), so a recording in memory, one on the store and a reference all go through here */
-async function emPrint(read, from, to, sr, nch, alive, prog) {
-  const N = FFT_N, T = fftTables(), len = to - from; if (len < N) return null;
+async function emPrint(read, from, to, sr, nch, alive, prog, own) {
+  const N = FFT_N, T = fftTables(), map = own ? audRealMap(from, to, N) : null, len = map ? map.len : to - from; if (len < N) return null;          // own: the recording's own sound, read where it is real
   const step = Math.max(N / 2, (len - N) / 399), pm = new Float64Array(N / 2 + 1), re = new Float64Array(N), im = new Float64Array(N), binHz = sr / N;
   const cut = [20, IM_X1, IM_X2, 20000].map(f => Math.min(N / 2, Math.max(1, Math.round(f / binHz)))), bm = [0, 0, 0], bs = [0, 0, 0]; let used = 0, n = 0;
-  for (let pos = from; pos + N <= to; pos += step) {
-    const ch = await read(Math.floor(pos), N); if (alive && !alive()) return null; n++;
+  for (let v = 0; v + N <= len; v += step) {
+    const ch = await read(Math.floor(map ? map.at(v) : from + v), N); if (alive && !alive()) return null; n++;
     const L = ch[0], R = nch > 1 ? ch[1] : ch[0]; let e = 0;
     for (let i = 0; i < N; i++) { const v = (L[i] + R[i]) / 2 * T.w[i]; re[i] = v; im[i] = 0; e += v * v; }
     if (e >= 1e-6) {          // silence says nothing about the sound
@@ -2479,7 +2542,7 @@ async function emPrint(read, from, to, sr, nch, alive, prog) {
       if (nch > 1) { for (let i = 0; i < N; i++) { re[i] = (L[i] - R[i]) / 2 * T.w[i]; im[i] = 0; } fftIn(re, im); for (let b = 0; b < 3; b++) for (let k = cut[b]; k < cut[b + 1]; k++) bs[b] += re[k] * re[k] + im[k] * im[k]; }
       used++;
     }
-    if (n % 20 === 0) { if (prog) prog((pos - from) / len); await tick(); }
+    if (n % 20 === 0) { if (prog) prog(v / len); await tick(); }
   }
   if (prog) prog(1);
   if (!used) return null;
@@ -2516,7 +2579,7 @@ function aeEmOwn() {
   if (em.ownKey === key && em.ownP) return em.ownP;
   let read; if (S.audio.disk) read = async (p, n) => (await DISK.read(p, n)).chans; else { const ch = []; for (let c = 0; c < nch; c++) ch.push(S.audio.buffer.getChannelData(c)); read = (p, n) => ch.map(a => a.subarray(p, p + n)); }
   em.ownKey = key; em.busyOwn = true; aeEmUi();
-  em.prog = 0; const p = em.ownP = emPrint(read, from, to, sr, nch, () => AE.em === em, v => emBar(em, v)).then(o => { em.own = o; return o; }, () => null).finally(() => { if (em.ownP === p) { em.busyOwn = false; if (AE.d) aeEmUi(); } });
+  em.prog = 0; const p = em.ownP = emPrint(read, from, to, sr, nch, () => AE.em === em, v => emBar(em, v), true).then(o => { em.own = o; return o; }, () => null).finally(() => { if (em.ownP === p) { em.busyOwn = false; if (AE.d) aeEmUi(); } });
   return p;
 }
 async function aeEmLoad(file) {
@@ -2651,10 +2714,14 @@ async function nrBlock(at, n, nch) { if (S.audio.disk) return (await DISK.read(a
 /* the noise floor of the whole recording (null: too short to judge; undefined: the editor moved on meanwhile) */
 async function nrFloor(d, hum, prog) {
   const sr = audSr(), nch = fxChannels(), total = audLen(), F = new KFX.NoiseFloor(sr, nch, Array.from(eqAxis)), CH = 1 << 17, hc = humCoefs(hum, sr), hst = hc ? new Float64Array(nch * hc.length * 4) : null; let tick = performance.now();
-  for (let at = 0; at < total; at += CH) {
-    const n = Math.min(CH, total - at), ch = await nrBlock(at, n, nch); if (AE.d !== d) return undefined; if (hc) KFX.nrHum(ch, hc, hst);
-    F.push(ch, Math.min(n, ch[0].length)); if (prog) prog((at + n) / total);
-    if (performance.now() - tick > 8) { await new Promise(r => setTimeout(r, 0)); tick = performance.now(); }
+  const segs = audRealIn(0, total), real = segs.reduce((t, g) => t + g[1] - g[0], 0); let done = 0;          // the real sound only, never silence added between parts
+  for (const [s0, s1] of segs) {
+    for (let at = s0; at < s1; at += CH) {
+      const n = Math.min(CH, s1 - at), ch = await nrBlock(at, n, nch); if (AE.d !== d) return undefined; if (hc) KFX.nrHum(ch, hc, hst);
+      F.push(ch, Math.min(n, ch[0].length)); done += n; if (prog) prog(done / Math.max(1, real));
+      if (performance.now() - tick > 8) { await new Promise(r => setTimeout(r, 0)); tick = performance.now(); }
+    }
+    hst && hst.fill(0);          // a new stretch starts the notch filters from rest
   }
   return F.profile();
 }
@@ -2667,9 +2734,9 @@ async function aeNrHum() {
   try {
     let r = null;
     if (!nz.hum) {
-      const sr = audSr(), nch = fxChannels(), total = audLen(), F = new KFX.HumFind(sr, nch), count = Math.min(160, Math.floor(total / F.n)); let tick = performance.now();
+      const sr = audSr(), nch = fxChannels(), total = audLen(), F = new KFX.HumFind(sr, nch), map = audRealMap(0, total, F.n), count = Math.min(160, Math.floor(map.len / F.n)); let tick = performance.now();          // slices from all over the real sound
       for (let j = 0; j < count; j++) {
-        const at = Math.floor(j * (total - F.n) / Math.max(1, count - 1)), ch = await nrBlock(at, F.n, nch); if (AE.d !== d) return; F.push(ch); show(Math.round((j + 1) / count * (redo ? 50 : 100)));
+        const at = Math.floor(map.at(Math.floor(j * (map.len - F.n) / Math.max(1, count - 1)))), ch = await nrBlock(at, F.n, nch); if (AE.d !== d) return; F.push(ch); show(Math.round((j + 1) / count * (redo ? 50 : 100)));
         if (performance.now() - tick > 8) { await new Promise(r2 => setTimeout(r2, 0)); tick = performance.now(); }
       }
       r = F.find(); if (!r) { const left = 400 - (performance.now() - t00); if (left > 0) await new Promise(r2 => setTimeout(r2, left)); if (AE.d !== d) return; show(100); aeNrNote(count < 6 ? 'Too short to check.' : 'No hum found.'); return; }

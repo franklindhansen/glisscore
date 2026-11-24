@@ -95,6 +95,7 @@
   --erase-live:color-mix(in srgb,var(--erase) 46%,transparent); --erase-mark:color-mix(in srgb,var(--erase) 32%,transparent); --erase-rest:color-mix(in srgb,var(--erase) 17%,transparent); --erase-edge:color-mix(in srgb,var(--erase) 80%,transparent);   /* a stroke on the selector: while drawing, set with the eraser on, set with it off, and under the pointer */
   --erase-fade:380ms; --erase-x:16px;   /* the preview's patch fades in or out over this; the remove chip's visible size (its hit area is 24px) */
   --erase-x-shadow:var(--glass-shadow),inset 0 0 0 1px var(--glass-edge),0 0 0 .5px var(--glass-ring);   /* the chip's edge on glass; dark mode drops the glass edge, which reads as a gray ring over the white paper */
+  --pic-inset:1px;   /* the gap between a picture (the video preview, the System selector's page) and the edge of the pane it fills (its strips float over it) */
   --brush:16px; --icon-s:14px; --icon-m:16px; --icon-l:18px;          /* glyph sizes. --icon-s is the glyph on every glass bar (the video strips, Full screen, Trim silence), whatever the button around it; --icon-l is a stand-alone icon button's */
 }
 
@@ -552,10 +553,11 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 .stage-wrap.sys-stack .sys-bar svg{transform:rotate(90deg)}
 /* the preset strip: one vertical glass strip at the top right (the current preset, a divider, Detect this page again); hovering or tapping the preset icon unfolds the four presets sideways from it */
 /* Playback speed: the gauge sits in the strip and shows its value once the speed is not 1×; the four choices are a glass column above it (a sibling of the strip, so its blur sees the picture, not the strip), opened by hover or tap like View's */
-.stage-strip button.spd-btn{display:flex;gap:var(--gap-snug);align-items:center;justify-content:center;width:calc(var(--icon-s) + var(--gap-snug) + 5ch + var(--gap-snug) + var(--gap-sub));font-variant-numeric:tabular-nums}          /* one width at every speed (and with the value hidden), so the strip never changes size and the picture never refits when the speed does */
-.stage-strip button.spd-btn.on{padding:0 var(--gap-snug) 0 var(--gap-sub);justify-content:flex-start}
-.spd-btn .spd-val{min-width:5ch;text-align:left}
-.spd-btn .spd-val[hidden]{display:none}
+.stage-strip button.spd-btn{display:flex;align-items:center;justify-content:flex-start;overflow:hidden;width:var(--w-glass);padding:0 calc((var(--w-glass) - var(--icon-s)) / 2);font-variant-numeric:tabular-nums;transition:width var(--ae-move) var(--ease-out),background-color var(--ae-quick) var(--ease-color),color var(--ae-quick) var(--ease-color),transform .14s var(--ease-out)}          /* at 1× a plain icon button; at another speed it grows to the left by the value's width (the strip is held at its right edge), so the gauge keeps its place from the button's left edge and the padding is the same on both sides */
+.stage-strip button.spd-btn svg{flex:none}
+.spd-btn .spd-val{flex:none;overflow:hidden;white-space:nowrap;max-width:0;margin-left:0;opacity:0;transition:opacity var(--ae-quick) var(--ease-color),max-width var(--ae-move) var(--ease-out),margin-left var(--ae-move) var(--ease-out)}          /* at 1× the value takes no room, so nothing in the button is cut off */
+.spd-btn.on .spd-val{max-width:5em;margin-left:var(--gap-snug);opacity:1}
+@media (prefers-reduced-motion:reduce){.stage-strip button.spd-btn,.spd-btn .spd-val{transition:none}}
 .spd-fly{flex-direction:column;height:auto;right:auto;bottom:auto;opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--ae-quick) var(--ease-out),visibility 0s var(--ae-quick)}
 .spd-fly.row{flex-direction:row}
 .spd-fly.open{opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}

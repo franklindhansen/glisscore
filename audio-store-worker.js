@@ -9,7 +9,8 @@ const bytes = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
 const pieceName = k => 'p' + String(k).padStart(5, '0') + '.f32', copyName = k => 'x' + String(k).padStart(5, '0') + '.f32';          // the recording, and the processed copy of it
 const errText = e => (e && e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e && e.message || String(e));
 const STALE = new Error('stale');
-let cur = null;          // the open recording
+let cur = null;          // the recording last made or opened (the import functions work on it)
+const stores = new Map();          // every recording of the open set, by token: the stored files, and the joined one (view) that the rest of the app reads
 let fx = null;          // the tools set for the open recording (the live editor's)
 let fxExp = null;          // a second set that an export works from, so the editor can go on changing the live ones while it runs
 let fxPly = null;          // a third set for what the editor plays: only what has to be worked out here (noise reduction, Spectra), the EQ and Imager being run live on the page
@@ -30,17 +31,17 @@ async function handle(s, name, create) {
   if (s.handles.size > MAXOPEN) { const [k, old] = s.handles.entries().next().value; s.handles.delete(k); try { old.flush(); } catch (e) {} try { old.close(); } catch (e) {} }
   return h;
 }
-function closeStore() { if (!cur) return; for (const h of cur.handles.values()) { try { h.flush(); } catch (e) {} try { h.close(); } catch (e) {} } cur = null; }
+function closeHandles(s) { for (const h of s.handles.values()) { try { h.flush(); } catch (e) {} try { h.close(); } catch (e) {} } s.handles.clear(); }
+function closeStore() { for (const s of stores.values()) closeHandles(s); stores.clear(); cur = null; }
 async function writeFile(s, name, u8) { const h = await handle(s, name, true); h.truncate(0); if (h.write(u8, { at: 0 }) !== u8.byteLength) throw new Error('The disk is full.'); h.flush(); }
 const writeManifest = s => writeFile(s, 'manifest.json', new TextEncoder().encode(JSON.stringify(s.m)));
 async function wipe() { closeStore(); const r = await rootDir(), names = []; for await (const name of r.keys()) names.push(name); for (const name of names) { try { await r.removeEntry(name, { recursive: true }); } catch (e) {} } }
 
-async function create({ key, name, sr, ch, srcCh, piece }) {
-  await wipe();
+async function create({ key, name, sr, ch, srcCh, piece }) {          // the page clears what does not belong to the set (prune) before the first file goes in
   const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), dir = await (await rootDir()).getDirectoryHandle(token, { create: true });
   const m = { v: 1, token, key, name, sr, ch, srcCh: srcCh || ch, piece: piece || 60 * sr, levels: LEVELS, frames: 0, complete: false };
   cur = { m, dir, handles: new Map(), lv: LEVELS.map(() => ({ lo: Infinity, hi: -Infinity, c: 0, at: 0, out: new Grow(8192) })), q: { per: Math.max(1, Math.floor(sr / 100)), m: 0, c: 0, out: new Grow(8192) }, peak: 0, full: 0 };
-  await writeManifest(cur); return { token };
+  stores.set(token, cur); await writeManifest(cur); return { token };
 }
 
 /* a finished pyramid bucket: kept for its level's file and folded into the level above (every level is 8 of the one below) */
@@ -74,7 +75,7 @@ async function put(s, il, n) {
   }
   measure(s, il, n); s.m.frames += n; await flushLevels(s, false);
 }
-const mine = token => { if (!cur || cur.m.token !== token) throw STALE; return cur; };
+const mine = token => { const s = stores.get(token); if (!s) throw STALE; return s; };
 async function append({ token, il, n }) { const s = mine(token); if (s.m.complete) throw new Error('This recording is already finished.'); await put(s, il, n); return { frames: s.m.frames }; }
 
 function meta(s, peaks) { return { token: s.m.token, key: s.m.key, name: s.m.name, sr: s.m.sr, ch: s.m.ch, srcCh: s.m.srcCh, frames: s.m.frames, piece: s.m.piece, levels: s.m.levels, peaks, peakMax: s.m.peakMax || 1, peak: s.m.peak, full: s.m.full }; }
@@ -90,23 +91,35 @@ async function finish({ token }) {
 }
 
 /* frames start … start+n as one Float32Array per channel */
-async function read({ token, start, n, copy }) {
-  const s = mine(token), ch = s.m.ch, FB = ch * 4, P = s.m.piece, name = copy ? copyName : pieceName; start = Math.max(0, Math.floor(start)); n = Math.max(0, Math.min(Math.floor(n), s.m.frames - start));
+async function readStored(s, start, n, copy) {
+  const ch = s.m.ch, FB = ch * 4, P = s.m.piece, name = copy ? copyName : pieceName; start = Math.max(0, Math.floor(start)); n = Math.max(0, Math.min(Math.floor(n), s.m.frames - start));
   const il = new Float32Array(n * ch); let done = 0;
   while (done < n) {
     const f = start + done, take = Math.min(n - done, P - f % P), h = await handle(s, name(Math.floor(f / P)), false);
     if (h.read(bytes(il.subarray(done * ch, (done + take) * ch)), { at: (f % P) * FB }) !== take * FB) throw new Error('Part of the stored recording is missing.');
     done += take;
   }
-  if (ch === 1) return [{ start, chans: [il] }, [il.buffer]];
+  if (ch === 1) return { start, chans: [il] };
   const out = []; for (let c = 0; c < ch; c++) { const x = new Float32Array(n); for (let i = 0, p = c; i < n; i++, p += ch) x[i] = il[p]; out.push(x); }
-  return [{ start, chans: out }, out.map(x => x.buffer)];
+  return { start, chans: out };
+}
+/* a stored recording at the joined rate: itself when the rate is the same, else converted a stretch at a time by the app's own converter */
+function sourceAt(v, k) {
+  const src = v.srcs[k];
+  if (src.m.sr === v.plan.sr) return (a, n) => readStored(src, a, n).then(r => r.chans);
+  let rs = v.rs.get(k); if (!rs) { rs = KFX.resampled((a, n) => readStored(src, a, n), { sr: src.m.sr, ch: src.m.ch, frames: src.m.frames }, v.plan.sr, src.m.frames / src.m.sr); v.rs.set(k, rs); }
+  return (a, n) => rs.read(a, n).then(r => r.chans);
+}
+const readJoined = (v, start, n) => { start = Math.max(0, Math.floor(start)); n = Math.max(0, Math.min(Math.floor(n), v.m.frames - start)); return KFX.joinRead(v.plan, (k, a, c) => sourceAt(v, k)(a, c), start, n).then(chans => ({ start, chans })); };
+async function read({ token, start, n, copy }) {
+  const s = mine(token), r = s.view && !copy ? (s.direct >= 0 ? await readStored(s.srcs[s.direct], start, n) : await readJoined(s, start, n)) : await readStored(s, start, n, copy);
+  return [r, r.chans.map(x => x.buffer)];
 }
 /* n buckets of one pyramid level from bucket 'from': lowest and highest sample of each, in pairs */
 async function peaks({ token, level, from, n }) {
   const s = mine(token), k = LEVELS.indexOf(level); if (k < 0) throw new Error('No such level.');
   const total = Math.ceil(s.m.frames / level); from = Math.max(0, Math.floor(from)); n = Math.max(0, Math.min(Math.floor(n), total - from));
-  const out = new Float32Array(n * 2); if (n) { const h = await handle(s, 'lv' + level + '.f32', false); if (h.read(bytes(out), { at: from * 8 }) !== out.byteLength) throw new Error('Part of the stored recording is missing.'); }
+  const out = new Float32Array(n * 2); if (s.view) out.set(s.vlv[k].subarray(from * 2, (from + n) * 2)); else if (n) { const h = await handle(s, 'lv' + level + '.f32', false); if (h.read(bytes(out), { at: from * 8 }) !== out.byteLength) throw new Error('Part of the stored recording is missing.'); }
   return [{ from, pairs: out }, [out.buffer]];
 }
 
@@ -114,18 +127,79 @@ async function peaks({ token, level, from, n }) {
 /* files left from earlier exports are cleared when a recording is opened again (a new session: nothing is still saving them) */
 async function clearExports(s) { const names = []; for await (const n of s.dir.keys()) if (/^export.*\.bin$/.test(n)) names.push(n); for (const n of names) { const o = s.handles.get(n); if (o) { try { o.close(); } catch (e) {} s.handles.delete(n); } try { await s.dir.removeEntry(n); } catch (e) {} } }
 async function open({ key }) {
-  if (cur && cur.m.complete && cur.m.key === key) { await clearExports(cur); const h = await handle(cur, 'peaks100.f32', false), pk = new Float32Array(h.getSize() / 4); h.read(bytes(pk), { at: 0 }); return [meta(cur, pk), [pk.buffer]]; }
+  for (const s of stores.values()) if (!s.view && s.m.complete && s.m.key === key) { await clearExports(s); const h = await handle(s, 'peaks100.f32', false), pk = new Float32Array(h.getSize() / 4); h.read(bytes(pk), { at: 0 }); return [meta(s, pk), [pk.buffer]]; }
   const r = await rootDir();
   for await (const [, d] of r.entries()) {
-    if (d.kind !== 'directory') continue; const m = await readJson(d); if (!m || !m.complete || m.key !== key || m.v !== 1) continue;
+    if (d.kind !== 'directory') continue; const m = await readJson(d); if (!m || !m.complete || m.key !== key || m.v !== 1 || stores.has(m.token)) continue;
     let total = 0; for await (const [name, f] of d.entries()) if (/^p\d+\.f32$/.test(name)) total += (await f.getFile()).size;
     if (total !== m.frames * m.ch * 4) continue;
-    closeStore(); cur = { m, dir: d, handles: new Map() };
+    cur = { m, dir: d, handles: new Map() }; stores.set(m.token, cur);
     await clearExports(cur);
     const h = await handle(cur, 'peaks100.f32', false), pk = new Float32Array(h.getSize() / 4); h.read(bytes(pk), { at: 0 });
     return [meta(cur, pk), [pk.buffer]];
   }
   return null;
+}
+/* keeps the stored recordings of the files in keys, and clears every other one (and the joined view): only one set of parts is kept */
+async function prune({ keys }) {
+  const r = await rootDir(), names = [];
+  for await (const [name, d] of r.entries()) { if (d.kind !== 'directory') { names.push(name); continue; } const m = await readJson(d); if (!m || !m.complete || !keys.includes(m.key) || m.v !== 1) names.push(name); }
+  for (const [t, s] of Array.from(stores)) if (s.view || !keys.includes(s.m.key)) { closeHandles(s); stores.delete(t); if (cur === s) cur = null; }
+  for (const name of names) { try { await r.removeEntry(name, { recursive: true }); } catch (e) {} }
+  return { ok: true };
+}
+
+/* The joined recording: the stored recordings read through the part list (KFX.joinRead, the code the page's memory path runs). Nothing is copied. Its waveform is put together from the recordings' own peaks and measured
+   again around every place where a part starts, ends, or the sound does. The folder it has is for the processed copy and the files made for export. */
+const PK_MARGIN = 8192;
+async function peaks100Of(s) { if (!s.pk100) { const h = await handle(s, 'peaks100.f32', false), pk = new Float32Array(h.getSize() / 4); h.read(bytes(pk), { at: 0 }); s.pk100 = pk; } return s.pk100; }
+async function pyramidOf(s, k, from, n) { const out = new Float32Array(n * 2); if (n) { const h = await handle(s, 'lv' + LEVELS[k] + '.f32', false); h.read(bytes(out), { at: from * 8 }); } return out; }
+async function viewPeaks(v) {
+  const plan = v.plan, per = Math.max(1, Math.floor(plan.sr / 100)), nPk = Math.ceil(plan.frames / per), pk = new Float32Array(nPk), lo = LEVELS.map(L => new Float32Array(Math.ceil(plan.frames / L)).fill(Infinity)), hi = LEVELS.map(L => new Float32Array(Math.ceil(plan.frames / L)).fill(-Infinity)), marks = [];
+  for (const a of plan.items) {
+    if (!a.len) continue;
+    const src = v.srcs[a.k], r = plan.sr / src.m.sr, rs = a.p + Math.max(0, -a.inT), re = a.p + a.len - Math.max(0, a.outT - a.fT); marks.push(a.p, a.p + a.len, rs, re); if (re <= rs) continue;
+    const sOf = f => Math.floor((f - a.p + a.inT) / r), sp = Math.max(1, Math.floor(src.m.sr / 100)), spk = await peaks100Of(src);
+    for (let j = Math.floor(rs / per); j <= Math.floor((re - 1) / per); j++) { const t0 = Math.max(j * per, rs), t1 = Math.min((j + 1) * per, re), b0 = Math.max(0, Math.floor(sOf(t0) / sp)), b1 = Math.min(spk.length - 1, Math.floor(sOf(t1 - 1) / sp)); let m = 0; for (let b = b0; b <= b1; b++) if (spk[b] > m) m = spk[b]; if (m > pk[j]) pk[j] = m; }
+    for (let k = 0; k < LEVELS.length; k++) {
+      const L = LEVELS[k], sb0 = Math.max(0, Math.floor(sOf(rs) / L)), sb1 = Math.min(Math.ceil(src.m.frames / L) - 1, Math.floor(sOf(re - 1) / L)), pr = await pyramidOf(src, k, sb0, sb1 - sb0 + 1);
+      for (let b = Math.floor(rs / L); b <= Math.floor((re - 1) / L); b++) {
+        const t0 = Math.max(b * L, rs), t1 = Math.min((b + 1) * L, re), c0 = Math.max(sb0, Math.floor(sOf(t0) / L)), c1 = Math.min(sb1, Math.floor(sOf(t1 - 1) / L));
+        for (let c = c0; c <= c1; c++) { const l = pr[(c - sb0) * 2], h = pr[(c - sb0) * 2 + 1]; if (l < lo[k][b]) lo[k][b] = l; if (h > hi[k][b]) hi[k][b] = h; }
+      }
+    }
+  }
+  // the places where something starts or stops: measured from the joined samples themselves
+  const top = LEVELS[LEVELS.length - 1], spans = [];
+  for (const x of marks) { const A = Math.max(0, Math.floor((x - PK_MARGIN) / top) * top), B = Math.min(plan.frames, Math.ceil((x + PK_MARGIN) / top) * top); if (B <= A) continue; const l = spans[spans.length - 1]; if (l && A <= l[1]) l[1] = Math.max(l[1], B); else spans.push([A, B]); }
+  spans.sort((p, q) => p[0] - q[0]);
+  for (const [A, B] of spans) {
+    for (let j = Math.ceil(A / per); j < Math.min(nPk, Math.floor(B / per)); j++) pk[j] = 0;
+    for (let k = 0; k < LEVELS.length; k++) for (let b = Math.floor(A / LEVELS[k]); b < Math.min(lo[k].length, Math.ceil(B / LEVELS[k])); b++) { lo[k][b] = Infinity; hi[k][b] = -Infinity; }
+    for (let at = A; at < B; at += 1 << 15) {
+      const n = Math.min(1 << 15, B - at), r = await readJoined(v, at, n), ch = r.chans.length;
+      for (let i = 0; i < n; i++) {
+        const f = at + i; let l = Infinity, h = -Infinity; for (let c = 0; c < ch; c++) { const x = r.chans[c][i]; if (x < l) l = x; if (x > h) h = x; }
+        const ab = -l > h ? -l : h, j = Math.floor(f / per); if (j >= Math.ceil(A / per) && j < Math.floor(B / per) && ab > pk[j]) pk[j] = ab;
+        for (let k = 0; k < LEVELS.length; k++) { const b = Math.floor(f / LEVELS[k]); if (l < lo[k][b]) lo[k][b] = l; if (h > hi[k][b]) hi[k][b] = h; }
+      }
+      await tick();
+    }
+  }
+  v.vlv = LEVELS.map((L, k) => { const o = new Float32Array(lo[k].length * 2); for (let b = 0; b < lo[k].length; b++) { o[b * 2] = lo[k][b] === Infinity ? 0 : lo[k][b]; o[b * 2 + 1] = hi[k][b] === -Infinity ? 0 : hi[k][b]; } return o; });
+  let peak = 0; for (let j = 0; j < nPk; j++) if (pk[j] > peak) peak = pk[j]; v.m.peak = peak; v.m.peakMax = peak || 1; return pk;
+}
+/* srcs: the tokens of the stored recordings; parts: { k: index into srcs, i, o } in each recording's own frames */
+async function join({ srcs, parts, name }) {
+  const list = srcs.map(mine), plan = KFX.joinPlan(list.map(s => ({ sr: s.m.sr, ch: s.m.ch, frames: s.m.frames })), parts);
+  if (plan.frames < 1) throw new Error('There is no sound left.');
+  const r = await rootDir(), old = Array.from(stores).filter(([, s]) => s.view);          // the view before stays readable until the new one is made
+  const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8), dir = await r.getDirectoryHandle(token, { create: true });          // the folder is named by the token, as a stored recording's is (the page finds an export file there)
+  const m = { v: 1, token, key: 'view', name, sr: plan.sr, ch: plan.ch, srcCh: plan.ch, piece: 60 * plan.sr, levels: LEVELS, frames: plan.frames, complete: true, peak: 0, peakMax: 1 };
+  const live = plan.items.filter(a => a.len > 0), a0 = live[0], direct = live.length === 1 && a0.p === 0 && a0.inT === 0 && a0.outT === a0.fT && list[a0.k].m.sr === plan.sr && list[a0.k].m.ch === plan.ch && !a0.fi && !a0.fo ? a0.k : -1;          // one whole recording: read as it is
+  const v = { m, dir, handles: new Map(), view: true, plan, srcs: list, rs: new Map(), direct }; stores.set(token, v); cur = v;
+  const pk = await viewPeaks(v); for (const [t, s] of old) { closeHandles(s); stores.delete(t); try { await r.removeEntry(t, { recursive: true }); } catch (e) {} }
+  return [meta(v, pk), [pk.buffer]];
 }
 async function remove() { await wipe(); let left = 0; for await (const name of (await rootDir()).keys()) left++; return { left }; }          // left: recordings that could not be deleted (open in another tab)
 async function env() {
@@ -556,7 +630,7 @@ async function exportWrite({ token, name, at, data }) { const s = mine(token), h
 async function exportClose({ token, name }) { const s = mine(token), h = s.handles.get(name); if (h) { try { h.flush(); } catch (e) {} try { h.close(); } catch (e) {} s.handles.delete(name); } return { ok: true }; }
 async function exportRemove({ token, name }) { const s = mine(token), h = s.handles.get(name); if (h) { try { h.close(); } catch (e) {} s.handles.delete(name); } try { await s.dir.removeEntry(name); } catch (e) {} return { ok: true }; }
 
-const CMDS = { env, create, append, finish, read, peaks, open, remove, importWav, importAiff, importAlac, importFlac, exportOpen, exportWrite, exportClose, exportRemove }, JOBS = { fxSet, fxRead, fxScan, rawScan, fxLoud, fxLimit, fxMaster, specScan, rmsScan };
+const CMDS = { env, create, append, finish, read, peaks, open, prune, join, remove, importWav, importAiff, importAlac, importFlac, exportOpen, exportWrite, exportClose, exportRemove }, JOBS = { fxSet, fxRead, fxScan, rawScan, fxLoud, fxLimit, fxMaster, specScan, rmsScan };
 const qHi = [], qLo = []; let qBusy = false;
 const queue = (fn, hi) => new Promise((res, rej) => { (hi ? qHi : qLo).push({ fn, res, rej }); if (!qBusy) qPump(); });          // in order, but what the player is waiting for goes before what is only being measured
 async function qPump() { qBusy = true; try { for (let it; (it = qHi.shift() || qLo.shift());) { try { it.res(await it.fn()); } catch (e) { it.rej(e); } await tick(); } } finally { qBusy = false; } }          // the store does one thing at a time

@@ -7,6 +7,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /* the one definition of a double-click or double-tap: two presses within this time and distance (a finger lands less exactly than a mouse) */
 const DBL_MS = 450, DBL_PX = 6, DBL_TOUCH_PX = 30;
+const DRAG_PX = 4;          // how far a press travels before it is a drag (less is a click): every drag on the timeline, the System selector, and the Audio Editor
 const dblNear = (dt, dx, dy, type) => dt < DBL_MS && Math.hypot(dx, dy) < (type === 'touch' ? DBL_TOUCH_PX : DBL_PX);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* a still copy of part of the page, for a motion that fades it out. It keeps no ids, and its choices lose their group names: a copied choice that shares a name
@@ -79,3 +80,9 @@ document.addEventListener('input', e => {
   const hold = r.dataset.catch ? +r.dataset.catch : Math.abs(d - (lo + hi) / 2) <= 1e-9 ? (hi - lo) * SLIDER_CATCH : 0;          // a slider can ask for a hold at its default even when that is not the middle (the Fades length: data-catch, in the slider's own units)
   if (hold > 0 && +r.value !== d && Math.abs(+r.value - d) <= hold) r.value = d;
 }, true);
+
+/* names the joined recording for caches: its first file and a number that changes whenever its parts do */
+const audTag = () => S.audio.name + '#' + (S.audio.ver || 0);
+const audName = () => { const L = S.audio.srcs && S.audio.srcs.length > 1 && S.audio.parts && audLive(); return L && L.length ? S.audio.parts[L[0].j].n : S.audio.name; };          // the recording's name as people see it: the file of its first part (a part moved or removed changes it); audTag keeps the name it was loaded with
+
+const peOf = (a, b) => a + ' / ' + b;          // a position or a count, said one way everywhere: "1 / 3" (the PDF Editor's bar's "3 / 3 selected" and the large view's page, and the audio chip's part)

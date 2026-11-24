@@ -33,7 +33,7 @@ function cleanSettings(src) {
 }
 function buildExport(kind) {
   const o = { glisscore: 1 };
-  if (kind !== 'markings') { o.settings = {}; Object.keys(DEFAULTS).forEach(k => { if (k !== 'audioKey') o.settings[k] = S.set[k]; }); }
+  if (kind !== 'markings') { o.settings = {}; Object.keys(DEFAULTS).forEach(k => { if (k !== 'audioKey' && k !== 'parts') o.settings[k] = S.set[k]; }); }
   if (kind === 'all') {
     const cr = {}; if (S.credits.title.trim()) cr.title = S.credits.title.trim(); if (S.credits.l2.trim()) cr.l2 = S.credits.l2.trim(); if (S.credits.l3.trim()) cr.l3 = S.credits.l3.trim();
     if (Object.keys(cr).length) o.credits = cr;
@@ -355,7 +355,7 @@ function boot() {
   $('#scScore').addEventListener('click', e => { if (!e.target.closest('button')) $('#pdfIn').click(); });
   $('#scAudio').addEventListener('click', e => { if (!e.target.closest('button')) $('#btnAudio2').click(); });
   $('#pdfIn').addEventListener('change', e => { if (e.target.files[0]) loadPdf(e.target.files[0]); e.target.value = ''; });
-  $('#audioIn').addEventListener('change', e => { if (e.target.files[0]) loadAudio(e.target.files[0]); e.target.value = ''; });
+  $('#audioIn').addEventListener('change', e => { if (e.target.files.length) loadAudio(Array.from(e.target.files)); e.target.value = ''; });
   $('#bPlay').addEventListener('click', () => Transport.toggle());
   $('#bStart').addEventListener('click', () => { Transport.seek(S.vStart); TL.scroller.scrollLeft = 0; });
   $('#bTap').addEventListener('click', tapTurn);
@@ -396,7 +396,7 @@ function boot() {
   window.addEventListener('dragenter', e => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { dragDepth++; document.body.classList.add('dragging'); e.preventDefault(); } });
   window.addEventListener('dragover', e => { e.preventDefault(); });
   window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
-  window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files); });
+  window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files, tlOnAudioLane(e)); });
 
   /* Command/Ctrl with + or - zooms the timeline instead of the whole page (0 fits it). Pinch and Ctrl+scroll do the same. */
   const zoomAnchor = () => { const x = t2x(S.time); return x >= 0 && x <= TL.vw ? x : TL.vw / 2; };
@@ -458,7 +458,7 @@ function boot() {
     }
     if (stageDirty) { stageDirty = false; try { drawStage(); } catch (e) { console.error(e); } }
     if (TL.glow) TL.overlayDirty = true;
-    { const nowT = performance.now(), dt = Math.min(0.033, (nowT - (tick.last || nowT)) / 1000 || 0.016); tick.last = nowT; if (hsStep(dt)) TL.overlayDirty = true; if (glideStep(dt)) TL.overlayDirty = true; if (edgeStep(dt)) TL.overlayDirty = true; if (trimStep(dt)) { TL.overlayDirty = true; if (TL.intro || (TL.trimD && Math.abs(TL.trimD.vs) + Math.abs(TL.trimD.ve) > 1e-4)) TL.staticDirty = true; } }
+    { const nowT = performance.now(), dt = Math.min(0.033, (nowT - (tick.last || nowT)) / 1000 || 0.016); tick.last = nowT; if (hsStep(dt)) TL.overlayDirty = true; if (glideStep(dt)) TL.overlayDirty = true; if (edgeStep(dt)) TL.overlayDirty = true; if (partStep(dt)) { TL.overlayDirty = true; TL.staticDirty = true; } if (TL.hoverPart != null || !PART_X.hidden) partXPlace(); if (trimStep(dt)) { TL.overlayDirty = true; if (TL.intro || (TL.trimD && Math.abs(TL.trimD.vs) + Math.abs(TL.trimD.ve) > 1e-4)) TL.staticDirty = true; } }
     if (rvActive()) TL.staticDirty = true;
     if (TL.staticDirty || TL.overlayDirty) { try { drawTimeline(); } catch (e) { console.error(e); } }
   })();

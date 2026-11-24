@@ -661,6 +661,14 @@ const DISK = {
     if (o.end) o.end = Math.floor(o.end * k);
     return soundPlay(ac, { sr: ac.sampleRate, ch: m.ch, frames: rs.info.frames, get: (at, n) => rs.read(at, Math.min(n, ac.sampleRate)) }, Math.floor(from * k), dest, o);
   },
+  reset() { this.meta = null; this.fxSig = ''; this.fxSigE = ''; this.fxSigP = ''; },
+  /* keeps the stored copies of these files and clears every other (only one set of parts is kept) */
+  prune(keys) { this.reset(); return this.call('prune', { keys }); },
+  /* the stored sources read as one recording through the part list (parts name a source by its file key). Gives what the store knows about the joined recording */
+  async join(srcs, parts, name) {
+    const at = new Map(srcs.map((x, i) => [x.k, i])), m = await this.call('join', { srcs: srcs.map(x => x.token), parts: parts.map(q => ({ k: at.get(q.k), i: q.i, o: q.o })), name });
+    m.duration = m.frames / m.sr; this.fxSig = ''; this.fxSigE = ''; this.fxSigP = ''; return (this.meta = m);
+  },
   async remove() { this.meta = null; this.fxSig = ''; this.fxSigE = ''; this.fxSigP = ''; return this.call('remove'); }
 };
 let loadSeq = 0;          // each load gets a number; a load that is no longer the latest (another file was chosen, or the audio was removed) stops and never touches the editor
@@ -668,31 +676,185 @@ const STALE = { stale: true };
 /* The disk store (a recording kept in the browser's private storage, read a stretch at a time) is on by default. WAV, AIFF, FLAC, MP3, Ogg Opus and Vorbis, Apple Lossless and stereo AAC in M4A files are kept on the store; every other file loads into memory as before.
    Open the page with ?disk=0 to turn it off (the browser remembers), ?disk=1 to turn it back on. */
 const DISK_ON = (() => { try { const q = new URLSearchParams(location.search).get('disk'); if (q === '0') localStorage.setItem('glisscore.disk', '0'); else if (q === '1') localStorage.removeItem('glisscore.disk'); return localStorage.getItem('glisscore.disk') !== '0'; } catch (e) { return true; } })();
-/* the file on the disk store: the stored copy of an earlier visit when it is this file, else a fresh import. Gives the audio (no buffer, the waveform peaks and the recording's shape), or null when the file is not one the store takes */
-async function loadAudioDisk(file, live) {
+/* ---------------- Several files, one recording ----------------
+   Every file is a source (its sound, kept apart); the part list says which stretch of which source plays, in what order. The joined recording is built from the two: held in memory as one buffer, or on the disk store as a view that
+   reads the stored sources through the part list. Both run KFX.joinRead, so they give the same samples. */
+const AUD_COLL = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const audSort = files => files.slice().sort((x, y) => AUD_COLL.compare(x.name, y.name) || x.size - y.size);          // "Flow 2" before "Flow 10", case ignored
+let AUD_VER = 0;          // a number for each joined recording, so anything worked out for an earlier one is not mistaken for this one
+const partsAll = srcs => srcs.map(x => ({ k: x.k, n: x.name, i: 0, o: x.frames }));
+const partsSame = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+const setKeyOf = srcs => srcs.map(x => x.name + '|' + x.size + '|' + x.frames).sort().join('+');          // the set of files, not their order or trims
+/* the files on the disk store: each one's stored copy of an earlier visit when it is still whole, else a fresh import. Gives the sources, or null when any file is not one the store takes (then every file goes the usual way) */
+async function loadSourcesDisk(files, live, prog, keep = []) {          // keep: the keys of files already on the store that stay (files are being added to them)
   if (!DISK_ON || !DISK.can()) return null;
-  let m = null; const mine = loadSeq;
-  try { m = await DISK.open(file); live(); if (!m) m = await DISK.importFile(file, { onProgress: f => { if (mine === loadSeq) setBusyFrac(f * 0.95); }, stale: () => mine !== loadSeq }); }
-  catch (e) { if (e === STALE) throw e; console.error(e); m = null; }
+  const mine = loadSeq, srcs = [];
+  try {
+    await DISK.prune(keep.concat(files.map(DISK.keyOf))); live();
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i]; let m = await DISK.open(f); live();
+      if (!m) m = await DISK.importFile(f, { onProgress: v => { if (mine === loadSeq) prog(i, v); }, stale: () => mine !== loadSeq });
+      live();
+      if (!m || m.ch > 2 || m.frames < 1) { if (!keep.length) await DISK.remove().catch(() => {}); return null; }
+      srcs.push({ k: DISK.keyOf(f), name: f.name, size: f.size, token: m.token, sr: m.sr, ch: m.ch, frames: m.frames, peak: m.peak || 0, lossy: lossyLabel(f.name, false), warn: m.peak > 1.00006 ? [tx('aud.clips', { db: DB_TXT(20 * Math.log10(m.peak)) })] : [] });
+    }
+  } catch (e) { if (e === STALE) throw e; console.error(e); if (/disk is full|quota/i.test(String(e && (e.message || e.name)))) loadSourcesDisk.full = files[srcs.length].name; if (!keep.length) await DISK.remove().catch(() => {}); return null; }          // a full disk: the file that did not fit is named
+  return srcs;
+}
+/* one file decoded into memory */
+async function loadSourceMem(file, live, prog, i) {
+  const ab = await file.arrayBuffer(); live();
+  const rate0 = sniffRateFile(ab), lossy = lossyLabel(file.name, sniffRateFile.alac), ac = ctxForRate(rate0 || sniffRate(new Uint8Array(ab, 0, Math.min(ab.byteLength, 262144))));          // containers first: the MP3 guess can mistake AAC or Ogg data for MP3 frames
+  let buffer = null; try { buffer = wavFloatBuffer(ab); } catch (e) { buffer = null; }          // float WAVs are read here, so no sample above full scale is lost on the way in
+  const direct = !!buffer;
+  if (new Uint8Array(ab, 4, 4).every((b, j) => b === 'ftyp'.charCodeAt(j))) { try { buffer = await mp4DecodeAac(ab, f => { live(); prog(i, f * 0.9); }); } catch (e) { if (e === STALE) throw e; buffer = null; } }          // M4A: decoded a piece at a time, so there is a real progress bar and Safari is not stuck in one long call
+  const vorbisLen = buffer ? null : oggVorbisLength(ab);          // read before decoding, which empties the data
+  if (!buffer) { live(); prog(i, null); buffer = await new Promise((res, rej) => { const p = ac.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); }); if (vorbisLen && buffer.sampleRate === vorbisLen.sr && buffer.length > vorbisLen.frames) buffer = cutBuffer(buffer, vorbisLen.frames); }          // everything else (and any M4A this cannot read): the browser's own decoder, with no progress to show
   live();
-  if (!m) { if (DISK.meta) DISK.remove().catch(() => {}); return null; }          // not a kind of file the store takes (or it failed): the usual way
-  if (m.ch > 2 || m.frames < 1) { DISK.remove().catch(() => {}); return null; }
-  return { disk: true, name: file.name, duration: m.duration, peaks: m.peaks, peakMax: m.peakMax, peak: m.peak || 0, lossy: lossyLabel(file.name, false), sr: m.sr, ch: m.ch, frames: m.frames };
+  const sourceCh = buffer.numberOfChannels; if (sourceCh > 2) buffer = downmixStereo(buffer);
+  const clipPk = bufferPeakDb(buffer), warn = [];
+  if (clipPk > 0.0005) warn.push(tx('aud.clips', { db: DB_TXT(clipPk) }));
+  if (sourceCh > 2) warn.push(tx('aud.mixed', { n: sourceCh }));
+  if (lossy && !direct && fullScaleCount(buffer) >= 16) warn.push(tx('aud.clamped'));          // lossy files decoded by the browser only; 16 or more samples stuck at full scale is the sign
+  return { k: DISK.keyOf(file), name: file.name, size: file.size, buffer, sr: buffer.sampleRate, ch: buffer.numberOfChannels, frames: buffer.length, lossy, warn };
+}
+const srcChans = x => Array.from({ length: x.buffer.numberOfChannels }, (_, c) => x.buffer.getChannelData(c));
+/* the joined recording for a part list. Memory: one buffer, rebuilt from the sources' buffers. Disk: the store's view. Gives the audio the rest of the app reads */
+async function buildAudio(srcs, parts, live) {
+  const idx = new Map(srcs.map((x, i) => [x.k, i])), pp = parts.map(q => ({ k: idx.get(q.k), i: q.i, o: q.o })), lossy = (srcs.find(x => x.lossy) || {}).lossy || '', name = srcs[0].name, ver = ++AUD_VER;
+  const plan = KFX.joinPlan(srcs.map(x => ({ sr: x.sr, ch: x.ch, frames: x.frames })), pp);
+  if (srcs[0].token) {
+    const m = await DISK.join(srcs, parts, name); live();
+    return { disk: true, name, duration: m.duration, peaks: m.peaks, peakMax: m.peakMax, peak: m.peak || 0, lossy, sr: m.sr, ch: m.ch, frames: m.frames, srcs, parts, plan, ver };
+  }
+  let buffer;
+  if (srcs.length === 1 && pp.length === 1 && plan.items[0].inT === 0 && plan.items[0].outT === srcs[0].frames) buffer = srcs[0].buffer;          // one whole file: used as it is, never copied
+  else {
+    const ch = srcs.map(srcChans), rs = srcs.map((x, k) => x.sr === plan.sr ? null : KFX.resampled(async (a, n) => ({ chans: ch[k].map(c => c.subarray(a, a + n)) }), { sr: x.sr, ch: x.ch, frames: x.frames }, plan.sr, x.frames / x.sr));
+    const readSrc = async (k, a, n) => rs[k] ? (await rs[k].read(a, n)).chans : ch[k].map(c => c.subarray(a, a + n));
+    buffer = new AudioBuffer({ numberOfChannels: plan.ch, length: plan.frames, sampleRate: plan.sr });
+    for (let at = 0; at < plan.frames; at += 1 << 16) { const n = Math.min(1 << 16, plan.frames - at), out = await KFX.joinRead(plan, readSrc, at, n); for (let c = 0; c < plan.ch; c++) buffer.copyToChannel(out[c], c, at); live(); await tick(); }
+  }
+  const { peaks, peakMax: mx } = calcPeaks(buffer);          // waveform peaks: 100 per second
+  return { buffer, name, duration: buffer.duration, peaks, peakMax: mx, lossy, srcs, parts, plan, ver };
+}
+/* the parts that have sound or silence of their own, in order (a part cut to nothing is gone), with their place in the part list */
+const audLive = () => S.audio && S.audio.plan ? S.audio.plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0) : [];
+/* a part's place in the recording, from 1, as its label shows it ("1. Allegro") */
+const partNo = j => audLive().findIndex(q => q.j === j) + 1;
+/* ---------------- Seams ----------------
+   A seam is where one part ends and the next begins. It has two edges of real sound: the earlier part's end (the left grip) and the later part's start (the right grip); touching parts share one division, and silence added
+   beside either edge shows between the two. A grip moves its edge by how far it was dragged: inward (toward its own part) cuts sound, outward (past the part's real edge) adds silence. Everything after the seam moves with it. */
+const SEAM_MIN = 0.05, SEAM_SILENCE = 60;          // a part keeps at least this much sound, and silence beside it is at most this long (seconds)
+/* the grips: for each seam k (between the live parts k and k+1), the left grip at the earlier part's real end and the right grip at the later part's real start, in audio time */
+function seamEdges() {
+  const L = audLive(), out = [];
+  for (let k = 0; k + 1 < L.length; k++) { out.push({ k, side: 'L', t: audPartSpan(L[k].it)[1] }, { k, side: 'R', t: audPartSpan(L[k + 1].it)[0] }); }
+  return out;
+}
+/* the part list with one grip's edge back at its file's own edge (a double-click on the grip): the earlier part's end at the file's end, or the later part's start at the file's start; null when it is there already */
+function seamHome(base, plan, k, side) {
+  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), x = side === 'L' ? L[k] : L[k + 1]; if (!x) return null;
+  const parts = base.map(q => Object.assign({}, q)), q = parts[x.j], end = S.audio.srcs[x.it.k].frames;
+  if (side === 'L') { if (q.o === end) return null; q.o = end; } else { if (q.i === 0) return null; q.i = 0; }
+  return parts;
+}
+/* the part list after one grip moved dt seconds, from the list and plan the drag began with */
+function seamParts(base, plan, k, side, dt) {
+  const L = plan.items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), parts = base.map(q => Object.assign({}, q)), x = side === 'L' ? L[k] : L[k + 1], q = parts[x.j], rate = x.it.rate, keep = Math.ceil(SEAM_MIN * rate), room = Math.round(SEAM_SILENCE * rate), d = Math.round(dt * rate);
+  if (side === 'L') q.o = clamp(base[x.j].o + d, base[x.j].i + keep, S.audio.srcs[x.it.k].frames + room);
+  else q.i = clamp(base[x.j].i + d, -room, base[x.j].o - keep);
+  return parts;
+}
+/* what the move did to the timeline: { at, cut } in audio time. cut > 0 took that much sound out from at; cut < 0 put that much silence in at at */
+function seamEdit(plan0, plan1, k, side) {
+  const L0 = plan0.items.filter(a => a.len > 0), L1 = plan1.items.filter(a => a.len > 0), a0 = L0[side === 'L' ? k : k + 1], a1 = L1[side === 'L' ? k : k + 1], delta = a1.len - a0.len, sr = plan0.sr;
+  return { at: (side === 'L' && delta < 0 ? a0.p + a0.len + delta : side === 'L' ? a0.p + a0.len : a0.p) / sr, cut: -delta / sr };
+}
+/* a time before the edit as it is after it: before the edit's place it stays; inside a cut it goes to the cut; after it moves with its music */
+const seamMap = e => t => t < e.at ? t : e.cut > 0 ? (t < e.at + e.cut ? e.at : t - e.cut) : t - e.cut;
+/* the Spectra edits after the parts change order (order[i]: the place in plan0 of the part now at i): each moves with the part it was made on, and one that ran across a seam is split there.
+   A part's stretch reaches to where the next part begins, so a crossfade's overlap belongs to one side only; pieces of one edit that meet again are joined */
+function orderEdits(edits, plan0, plan1, order) {
+  const sr = plan0.sr, live = plan1.items.map((it, i) => ({ o: plan0.items[order[i]], n: it })).filter(x => x.n.len > 0).sort((x, y) => x.o.p - y.o.p);
+  const spans = live.map((x, i) => ({ a: i ? x.o.p / sr : -Infinity, b: i < live.length - 1 ? live[i + 1].o.p / sr : Infinity, d: (x.n.p - x.o.p) / sr }));
+  const out = [];
+  for (const e of edits) {
+    const bits = spans.map(s => ({ a: Math.max(e.a, s.a) + s.d, b: Math.min(e.b, s.b) + s.d })).filter(q => q.b - q.a > 0.001).sort((x, y) => x.a - y.a), joined = [];
+    for (const q of bits) { const l = joined[joined.length - 1]; if (l && q.a - l.b < 0.001) l.b = Math.max(l.b, q.b); else joined.push(q); }
+    joined.forEach(q => out.push(Object.assign({}, e, { a: Math.round(q.a * 1000) / 1000, b: Math.round(q.b * 1000) / 1000 })));
+  }
+  const rest = e => JSON.stringify(Object.assign({}, e, { a: 0, b: 0 })), done = [];          // two edits alike in all but their times that meet are one (a split edit whose parts are back side by side)
+  for (const e of out.sort((x, y) => x.a - y.a)) { const l = done.find(q => rest(q) === rest(e) && e.a - q.b < 0.0015 && e.a >= q.a); if (l) l.b = Math.max(l.b, e.b); else done.push(e); }
+  return done;
+}
+/* everything on the timeline that has a time, as it was when the drag began */
+const seamState = () => ({ turns: S.turns.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, time: S.time, edits: S.set.fx.spec.edits.map(e => Object.assign({}, e)), saved: S.savedTurns ? S.savedTurns.turns.slice() : null });
+/* the same moved by an edit's map: the turns, the end trim, the credits end, the playhead, and the Spectra edits (one inside a cut is shortened, or gone when nothing is left) */
+function seamApply(s0, fn) {
+  S.turns = s0.turns.map(fn); S.vEndSet = s0.vEndSet == null ? null : fn(s0.vEndSet); S.creditsEnd = s0.creditsEnd == null ? s0.creditsEnd : fn(s0.creditsEnd); S.time = fn(s0.time); S.vStart = s0.vStart < 0 ? s0.vStart : fn(s0.vStart);
+  S.set.fx.spec.edits = s0.edits.map(e => Object.assign({}, e, { a: fn(e.a), b: fn(e.b) })).filter(e => e.b - e.a > 0.001); S.set.fx.spec.on = S.set.fx.spec.edits.length > 0;
+  if (S.savedTurns && s0.saved) S.savedTurns.turns = s0.saved.map(fn);
+  normalizeTurns();
+}
+/* what a grip's drag looks like before the new audio is built: the same audio with the new part list, its waveform heights moved with each part (the real ones replace them as soon as the audio is built) */
+function audioPreview(a0, parts, order) {          // order: for a part list in another order (or with a part gone), the place each part had in a0's list
+  const idx = new Map(a0.srcs.map((x, i) => [x.k, i])), plan = KFX.joinPlan(a0.srcs.map(x => ({ sr: x.sr, ch: x.ch, frames: x.frames })), parts.map(q => ({ k: idx.get(q.k), i: q.i, o: q.o }))), sr = plan.sr;
+  const pk = new Float32Array(Math.ceil(plan.frames / sr * 100) + 1), old = srcTp(a0);          // the true peaks, as the lane and the editor draw them
+  plan.items.forEach((it, j) => {
+    if (!it.len) return; const b = a0.plan.items[order ? order[j] : j], rs = it.p + Math.max(0, -it.inT), re = it.p + it.len - Math.max(0, it.outT - it.fT);
+    for (let i = Math.floor(rs / sr * 100); i <= Math.floor(re / sr * 100) && i < pk.length; i++) { const f = Math.max(rs, i / 100 * sr), o = (b.p + (it.inT + (f - it.p)) - b.inT) / sr * 100, k = Math.floor(o); if (k >= 0 && k < old.length) pk[i] = old[k]; }
+  });
+  return Object.assign({}, a0, { plan, parts, peaks: pk, tp: pk, duration: plan.frames / sr, frames: a0.disk ? plan.frames : a0.frames, preview: true });
+}
+/* The real sound inside from … to (frames), never the silence added beside a part: [[a, b], …] in order. One stretch for one file. Every analysis reads through this, so inserted silence never changes what it finds. */
+function audRealIn(from, to) {
+  const rs = S.audio.plan ? KFX.joinReal(S.audio.plan) : [[0, to]], out = [];
+  for (const [a, b] of rs) { const s = Math.max(a, from), e = Math.min(b, to); if (e > s) out.push([s, e]); }
+  return out;
+}
+/* the real sound as one run: len frames, and at(v) the frame where the slice of n frames starting v into that run begins (a slice never crosses into silence) */
+function audRealMap(from, to, n) {
+  const segs = audRealIn(from, to).filter(g => g[1] - g[0] >= n), len = segs.reduce((t, g) => t + g[1] - g[0], 0);
+  return { len, at(v) { for (const g of segs) { const l = g[1] - g[0]; if (v < l) return Math.min(g[0] + v, g[1] - n); v -= l; } return segs.length ? segs[segs.length - 1][1] - n : from; } };
+}
+/* a part's real sound in audio time: where its file's sound is, never the silence added beside it */
+const audPartSpan = it => [(it.p + Math.max(0, -it.inT)) / S.audio.plan.sr, (it.p + it.len - Math.max(0, it.outT - it.fT)) / S.audio.plan.sr];
+/* the part playing at an audio time (the last whose start is at or before it), with its place among the parts; null for one file */
+function audPartAt(t) {
+  const L = audLive(); if (L.length < 2) return null; const f = t * S.audio.plan.sr; let k = 0; L.forEach((x, i) => { if (x.it.p <= f) k = i; });
+  return { j: L[k].j, pos: k + 1, n: L.length, name: S.audio.parts[L[k].j].n };
+}
+/* The audio built again from its sources for another part list (a seam moved, a part moved or removed, an undo): the new recording replaces the old one everywhere it is read.
+   A newer swap, or another recording, calls an older one off. Gives true when it is in. */
+let SWAP_SEQ = 0;
+async function audioSwap(parts, draft) {          // draft: the Audio Editor's draft (the saved part list stays as it was until Done)
+  const a = S.audio; if (!a || !a.srcs) return false; const seq = ++SWAP_SEQ, live = () => { if (seq !== SWAP_SEQ || S.audio !== a) throw STALE; };
+  try { const audio = await buildAudio(a.srcs, parts, live); live(); audioSwapIn(audio, draft); return true; }
+  catch (e) { if (e !== STALE) { console.error(e); toast(tx('aud.readfail'), 'long'); } return false; }
+}
+function audioSwapIn(audio, draft) {
+  fxForget(); DW.chans = null; DW.at = -1;
+  if (audio.disk) diskTruePeaks(audio);
+  if (TL.pm && !(TL.drag && TL.drag.kind === 'part') && TL.pm.sig !== partsSig(audio.parts)) TL.pm = null;          // parts sliding into a new order carry on; any other change of parts has nothing to slide from
+  S.audio = audio; if (!draft) { S.set.parts = audio.parts.map(q => Object.assign({}, q)); saveSettings(); } vqNote();
+  setChips(); TL.staticDirty = true; stageDirty = true; updateButtons(); updateInfo();
+  fxGet(soundSet().fx).then(() => { stageDirty = true; }, () => {});
+  if (typeof AE !== 'undefined' && AE.d) { aeRefresh(); aeAnim(); }          // the Audio Editor shows the audio that was built
 }
 /* the true peaks of a recording on the disk store (the loudest it gets between the samples), measured in the background; until they are in, the sample peaks stand in for them, as for a recording in memory */
 function diskTruePeaks(a) {
   DISK.rawScan({ stale: () => S.audio !== a }).then(r => { if (S.audio !== a) return; a.tp = r.tp; TP_VER++; tpReady(); }, e => { if (e !== STALE) console.error(e); });
 }
 /* the recording is in: the editor and the timeline take it up. Gives the note about any page turns that had to move */
-function adoptAudio(file, audio, frames) {
+function adoptAudio(key, audio) {
   let movedMsg = ''; const hadTurns = S.turns.slice(), wasEdited = S.turnsEdited, hadAudio = !!S.audio;
   fxForget(); DW.chans = null; DW.at = -1;
   if (DISK.meta && !audio.disk) { DISK.remove().catch(() => {}); }
   if (audio.disk) diskTruePeaks(audio);          // a recording held in memory replaces the one on the disk store
   S.audio = audio; vqNote();
-  { const key = file.name + '|' + file.size + '|' + frames;          // the Audio Editor's changes belong to the recording they were made on: a different file starts clean (noise profiles and Spectra boxes mean nothing on another sound)
-    if (S.set.audioKey && S.set.audioKey !== key) { AE_SET.forEach(k => { S.set[k] = AE_DEFAULT[k]; }); S.set.fx = fxClone(FX_DEFAULT); S.set.bp = {}; }
-    S.set.audioKey = key; saveSettings(); }
+  { if (S.set.audioKey && S.set.audioKey !== key) { AE_SET.forEach(k => { S.set[k] = AE_DEFAULT[k]; }); S.set.fx = fxClone(FX_DEFAULT); S.set.bp = {}; }          // the Audio Editor's changes belong to the recording they were made on: a different set of files starts clean (noise profiles and Spectra boxes mean nothing on another sound)
+    S.set.audioKey = key; S.set.parts = audio.parts.map(q => Object.assign({}, q)); saveSettings(); }
   if (hadAudio) { S.vStart = 0; S.vEndSet = null; }       // replacing the audio starts the video matching it again
   if (vEnd() - S.vStart < 1) { S.vStart = 0; S.vEndSet = null; }
   S.time = 0;
@@ -726,39 +888,62 @@ function cutBuffer(buf, frames) {
   for (let c = 0; c < buf.numberOfChannels; c++) out.copyToChannel(buf.getChannelData(c).subarray(0, frames), c);
   return out;
 }
-async function loadAudio(file) {
-  Transport.setRate(1);          // new sound starts at normal speed
-  const mine = ++loadSeq, live = () => { if (mine !== loadSeq) throw STALE; };
-  setBusy('Listening…', 'audio', file.name, 0);
+/* the sources of the files (they arrive sorted by name, "Flow 2" before "Flow 10"): on the disk store when every file is one it takes, else in memory */
+async function loadSources(files, live) {
+  const uniq = [], seen = new Set(); files.forEach(f => { const k = DISK.keyOf(f); if (!seen.has(k)) { seen.add(k); uniq.push(f); } });
+  const prog = (i, f) => setBusyFrac(f == null ? null : (i + f) / uniq.length * 0.95);
+  loadSourcesDisk.full = ''; let srcs = await loadSourcesDisk(uniq, live, prog);
+  if (!srcs) { srcs = []; for (let i = 0; i < uniq.length; i++) srcs.push(await loadSourceMem(uniq[i], live, prog, i)); if (DISK.meta) DISK.remove().catch(() => {}); }
+  return srcs;
+}
+/* Files dropped onto the audio lane: each is added as the last part (a file already in the recording is added again as another part), and nothing else moves: the turns, the trim, and the edits stay.
+   No recording yet, or a recording that cannot be built from its sources again, is a plain load. */
+async function addAudio(input) {
+  const a0 = S.audio; if (!a0 || !a0.srcs) return loadAudio(input);
+  const files = audSort(input), mine = ++loadSeq, live = () => { if (mine !== loadSeq) throw STALE; }, have = a0.srcs, onDisk = !!have[0].token, fresh = [], seen = new Set(have.map(x => x.k));
+  files.forEach(f => { const k = DISK.keyOf(f); if (!seen.has(k)) { seen.add(k); fresh.push(f); } });
+  setBusy('Listening…', 'audio', files.length > 1 ? files.length + ' files' : files[0].name, 0);
   try {
-    Transport.pause();
-    const dk = await loadAudioDisk(file, live);
-    if (dk) {
-      const ac = ctxForRate(dk.sr); live(); setBusyFrac(0.98); playPrepare(ac);
-      const movedMsg = adoptAudio(file, dk, dk.frames), clipMsg = dk.peak > 1.00006 ? ' ' + tx('aud.clips', { db: DB_TXT(20 * Math.log10(dk.peak)) }) : '';
-      toast(tx('aud.loaded') + movedMsg + clipMsg); return;
+    Transport.pause(); loadSourcesDisk.full = '';
+    const prog = (i, f) => setBusyFrac(f == null ? null : (i + f) / fresh.length * 0.95); let add = [];
+    if (fresh.length) {
+      if (onDisk) { add = await loadSourcesDisk(fresh, live, prog, have.map(x => x.k)); if (!add) throw new Error('not kept on the disk store'); }          // a recording on the disk store only takes files the store takes
+      else for (let i = 0; i < fresh.length; i++) add.push(await loadSourceMem(fresh[i], live, prog, i));
     }
-    const ab = await file.arrayBuffer(); live();
-    const rate0 = sniffRateFile(ab), lossy = lossyLabel(file.name, sniffRateFile.alac), ac = ctxForRate(rate0 || sniffRate(new Uint8Array(ab, 0, Math.min(ab.byteLength, 262144))));          // containers first: the MP3 guess can mistake AAC or Ogg data for MP3 frames
-    let buffer = null; try { buffer = wavFloatBuffer(ab); } catch (e) { buffer = null; }          // float WAVs are read here, so no sample above full scale is lost on the way in
-    const direct = !!buffer;
-    if (new Uint8Array(ab, 4, 4).every((b, i) => b === 'ftyp'.charCodeAt(i))) { try { buffer = await mp4DecodeAac(ab, f => { live(); setBusyFrac(f * 0.9); }); } catch (e) { if (e === STALE) throw e; buffer = null; } }          // M4A: decoded a piece at a time, so there is a real progress bar and Safari is not stuck in one long call
-    const vorbisLen = buffer ? null : oggVorbisLength(ab);          // read before decoding, which empties the data
-    if (!buffer) { live(); setBusyFrac(null); buffer = await new Promise((res, rej) => { const p = ac.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(rej); }); if (vorbisLen && buffer.sampleRate === vorbisLen.sr && buffer.length > vorbisLen.frames) buffer = cutBuffer(buffer, vorbisLen.frames); }          // everything else (and any M4A this cannot read): the browser's own decoder, with no progress to show
-    live(); setBusyFrac(0.95); Transport.pause(); playPrepare(ac);          // the player is loaded now, so it is there by the first play
-    await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 80); }); live();          // let the bar paint before the heavy sync work
-    const sourceCh = buffer.numberOfChannels; if (sourceCh > 2) buffer = downmixStereo(buffer);
-    const memMB = buffer.length * buffer.numberOfChannels * 4 * 2 / 1e6, longMsg = buffer.duration > 900 ? ' ' + tx('aud.long', { mb: Math.round(memMB) }) : '';          // the recording and one processed copy of it; very long files need room
-    const clipPk = bufferPeakDb(buffer), clipMsg = clipPk > 0.0005 ? ' ' + tx('aud.clips', { db: DB_TXT(clipPk) }) : '';
-    const clampMsg = lossy && !direct && fullScaleCount(buffer) >= 16 ? ' ' + tx('aud.clamped') : '';          // lossy files decoded by the browser only; 16 or more samples stuck at full scale is the sign
-    const { peaks, peakMax: mx } = calcPeaks(buffer);          // waveform peaks: 100 per second
-    const movedMsg = adoptAudio(file, { buffer, name: file.name, duration: buffer.duration, peaks, peakMax: mx, lossy }, buffer.length);
-    toast(tx('aud.loaded') + (sourceCh > 2 ? ' ' + tx('aud.mixed', { n: sourceCh }) : '') + movedMsg + clipMsg + clampMsg + longMsg);
+    const srcs = have.concat(add), parts = S.set.parts.map(q => Object.assign({}, q)).concat(files.map(f => { const x = srcs.find(y => y.k === DISK.keyOf(f)); return { k: x.k, n: x.name, i: 0, o: x.frames }; }));
+    const ac = ctxForRate(Math.max.apply(null, srcs.map(x => x.sr))); live(); setBusyFrac(0.95); playPrepare(ac);
+    const audio = await buildAudio(srcs, parts, live); live();
+    pushHistory(); TL.pm = null; audioSwapIn(audio, false); S.set.audioKey = setKeyOf(srcs); saveSettings(); onTrimChanged(); updateButtons();
+    const many = files.length > 1, warn = add.map(x => x.warn.map(t => (srcs.length > 1 ? tx('aud.in', { name: x.name }) + ' ' : '') + t).join(' ')).filter(Boolean).join(' ');
+    toast((many ? tx('aud.added.many', { n: files.length }) : tx('aud.added', { name: files[0].name })) + (warn ? ' ' + warn : '') + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
   } catch (e) {
     if (e === STALE) return;
     console.error(e);
-    const ext = ((file.name.match(/\.([^.]+)$/) || [])[1] || '').toLowerCase();
-    toast(file.size === 0 ? tx('aud.empty') : ['aif', 'aiff', 'caf', 'wma', 'amr'].includes(ext) ? tx('aud.badtype', { ext: ext.toUpperCase() }) : tx('aud.readfail'), 'long');
+    if (onDisk && !DISK.meta) { try { await DISK.join(have, S.set.parts, a0.name); } catch (er) { console.error(er); } }          // the store was reset to take the new files: the recording as it was is joined again
+    toast(loadSourcesDisk.full ? tx('aud.nofit', { name: loadSourcesDisk.full }) : tx('aud.readfail'), 'long');
   } finally { if (mine === loadSeq) setBusy(''); }
 }
-
+async function loadAudio(input) {
+  Transport.setRate(1);          // new sound starts at normal speed
+  const files = audSort(Array.isArray(input) ? input : [input]), mine = ++loadSeq, live = () => { if (mine !== loadSeq) throw STALE; };
+  setBusy('Listening…', 'audio', files.length > 1 ? files.length + ' files' : files[0].name, 0);
+  try {
+    Transport.pause();
+    const srcs = await loadSources(files, live), many = srcs.length > 1, key = setKeyOf(srcs);
+    let parts = files.map(f => { const x = srcs.find(y => y.k === DISK.keyOf(f)); return { k: x.k, n: x.name, i: 0, o: x.frames }; });
+    const own = k => k.split('|').slice(0, 2).join('|'), same = (q, x) => own(q.k) === own(x.k);          // a file is the same file by its name and size (a copy saved again keeps its parts)
+    if (S.set.audioKey === key && Array.isArray(S.set.parts) && S.set.parts.length && S.set.parts.every(q => srcs.some(x => same(q, x))) && srcs.every(x => S.set.parts.some(q => same(q, x)))) parts = S.set.parts.map(q => Object.assign({}, q, { k: srcs.find(x => same(q, x)).k }));          // the same files again: their order and trims come back
+    const ac = ctxForRate(Math.max.apply(null, srcs.map(x => x.sr))); live(); setBusyFrac(0.95); Transport.pause(); playPrepare(ac);          // the player is loaded now, so it is there by the first play
+    const audio = await buildAudio(srcs, parts, live); live(); setBusyFrac(0.98);
+    await new Promise(r => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 80); }); live();          // let the bar paint before the heavy sync work
+    const memMB = audio.disk ? 0 : audio.buffer.length * audio.buffer.numberOfChannels * 4 * (many ? 3 : 2) / 1e6, longMsg = !audio.disk && audio.duration > 900 ? ' ' + tx('aud.long', { mb: Math.round(memMB) }) : '';          // the recording and one processed copy of it; very long files need room
+    const warn = srcs.map(x => x.warn.map(t => (many ? tx('aud.in', { name: x.name }) + ' ' : '') + t).join(' ')).filter(Boolean).join(' ');
+    const movedMsg = adoptAudio(key, audio);
+    toast(tx('aud.loaded') + movedMsg + (warn ? ' ' + warn : '') + longMsg + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
+  } catch (e) {
+    if (e === STALE) return;
+    console.error(e);
+    const f0 = files[0], ext = ((f0.name.match(/\.([^.]+)$/) || [])[1] || '').toLowerCase();
+    toast(files.every(f => f.size === 0) ? tx('aud.empty') : ['aif', 'aiff', 'caf', 'wma', 'amr'].includes(ext) ? tx('aud.badtype', { ext: ext.toUpperCase() }) : tx('aud.readfail'), 'long');
+  } finally { if (mine === loadSeq) setBusy(''); }
+}

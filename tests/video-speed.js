@@ -80,7 +80,7 @@ const URL = disk => 'http://localhost:' + (process.env.PORT || 8123) + '/index.h
     ok(tag + 'the gauge is in the strip after a divider, with a divider between it and Full screen', JSON.stringify(order) === JSON.stringify(['stage-div', 'spdBtn', 'stage-div', 'btnFull']), JSON.stringify(order));
     ok(tag + 'the gauge is the Lucide gauge and is named Playback speed', await p.evaluate(() => { const b = document.querySelector('#spdBtn'); return b.getAttribute('aria-label') === 'Playback speed' && b.title === 'Playback speed' && !!b.querySelector('path[d="m12 14 4-4"]'); }));
     const before = await strip();
-    ok(tag + 'at 1× the gauge shows no value and is not pressed', await p.evaluate(() => document.querySelector('#spdVal').hidden && document.querySelector('#spdBtn').getAttribute('aria-pressed') === 'false' && Transport.rate === 1));
+    ok(tag + 'at 1× the gauge shows no value, is not pressed, and is as wide as Full screen', await p.evaluate(() => { const b = document.querySelector('#spdBtn'); return !b.classList.contains('on') && getComputedStyle(document.querySelector('#spdVal')).opacity === '0' && b.getAttribute('aria-pressed') === 'false' && Transport.rate === 1 && Math.abs(b.offsetWidth - document.querySelector('#btnFull').offsetWidth) < 0.5; }));
 
     // hover opens a column of four, above the gauge, and the strip does not change width
     await p.hover('#spdBtn'); await p.waitForTimeout(400); const open = await strip();
@@ -89,8 +89,13 @@ const URL = disk => 'http://localhost:' + (process.env.PORT || 8123) + '/index.h
     ok(tag + 'the column is above the strip, inside the stage, and over nothing in the strip; the strip kept its width', open.fly[3] <= open.strip[1] + 0.5 && inside(open.fly, open.wrap) && apart(open.fly, open.strip) && open.w === before.w, 'strip ' + before.w + ' to ' + open.w + 'px');
 
     // choose a speed under the mouse: it stays open, the gauge shows the value and the pressed look
-    await p.click('#spdFly button[data-rate="0.5"]'); await p.waitForTimeout(300); const on = await strip();
-    ok(tag + 'choosing 0.5× sets the speed, keeps the column open under the mouse, and the gauge shows 0.5× pressed', await p.evaluate(() => Transport.rate === 0.5 && !document.querySelector('#spdVal').hidden && document.querySelector('#spdVal').textContent === '0.5×' && document.querySelector('#spdBtn').getAttribute('aria-pressed') === 'true' && document.querySelector('#spdBtn').getAttribute('aria-label') === 'Playback speed: 0.5×' && document.querySelector('#spdFly button[data-rate="0.5"]').getAttribute('aria-pressed') === 'true')
+    const pic0 = await p.evaluate(() => { const r = document.querySelector('#stage').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }), w0 = (await strip()).btn;
+    await p.click('#spdFly button[data-rate="0.5"]'); const midW = await p.evaluate(async () => { await new Promise(r => setTimeout(r, 120)); return document.querySelector("#spdBtn").getBoundingClientRect().width; }); await p.waitForTimeout(600); const on = await strip();
+    ok(tag + "the gauge grows to its new width smoothly, to the left, with the strip held at its right edge", midW > w0[2] - w0[0] + 1 && midW < on.btn[2] - on.btn[0] - 1 && Math.abs(on.strip[2] - before.strip[2]) < 0.5 && on.w > before.w, "mid " + midW + ", " + JSON.stringify([w0, on.btn]));
+    { const pad = await p.evaluate(() => { const b = document.querySelector('#spdBtn').getBoundingClientRect(), g = document.querySelector('#spdBtn svg').getBoundingClientRect(), v = document.querySelector('#spdVal').getBoundingClientRect(); return [g.left - b.left, b.right - v.right]; });
+      ok(tag + 'the padding is the same on both sides of the gauge and its value', Math.abs(pad[0] - pad[1]) < 0.75, JSON.stringify(pad)); }
+    ok(tag + 'the picture does not move or change size when the speed does', JSON.stringify(pic0) === JSON.stringify(await p.evaluate(() => { const r = document.querySelector('#stage').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })));
+    ok(tag + 'choosing 0.5× sets the speed, keeps the column open under the mouse, and the gauge shows 0.5× pressed', await p.evaluate(() => Transport.rate === 0.5 && document.querySelector('#spdBtn').classList.contains('on') && document.querySelector('#spdVal').textContent === '0.5×' && document.querySelector('#spdBtn').getAttribute('aria-pressed') === 'true' && document.querySelector('#spdBtn').getAttribute('aria-label') === 'Playback speed: 0.5×' && document.querySelector('#spdFly button[data-rate="0.5"]').getAttribute('aria-pressed') === 'true')
       && on.open && on.btn[2] <= on.full[0] && apart(on.btn, on.full) && inside(on.strip, on.wrap));
     await p.mouse.move(5, 5); await p.waitForTimeout(500);
     ok(tag + 'moving away folds the column', !(await strip()).open);
@@ -100,8 +105,11 @@ const URL = disk => 'http://localhost:' + (process.env.PORT || 8123) + '/index.h
     ok(tag + 'the keyboard opens it with focus on the chosen speed, and the arrows move along', await p.evaluate(() => document.activeElement.dataset.rate === '0.5') && (await strip()).open);
     await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
     ok(tag + 'a choice by keyboard sets 0.75× and folds it', await p.evaluate(() => Transport.rate === 0.75 && document.activeElement.id === 'spdBtn') && !(await strip()).open);
-    await p.evaluate(() => Transport.setRate(1));
-    ok(tag + 'back at 1× the gauge looks like the other strip buttons again', await p.evaluate(() => document.querySelector('#spdVal').hidden && document.querySelector('#spdBtn').getAttribute('aria-pressed') === 'false' && !document.querySelector('#spdBtn').classList.contains('on')));
+    { await p.evaluate(() => Transport.setRate(0.5)); await p.waitForTimeout(600); const pad = await p.evaluate(() => { const b = document.querySelector('#spdBtn').getBoundingClientRect(), g = document.querySelector('#spdBtn svg').getBoundingClientRect(), v = document.querySelector('#spdVal').getBoundingClientRect(); return [g.left - b.left, b.right - v.right]; });
+      await p.evaluate(() => Transport.setRate(0.75)); await p.waitForTimeout(600); const pad2 = await p.evaluate(() => { const b = document.querySelector('#spdBtn').getBoundingClientRect(), g = document.querySelector('#spdBtn svg').getBoundingClientRect(), v = document.querySelector('#spdVal').getBoundingClientRect(); return [g.left - b.left, b.right - v.right]; });
+      ok(tag + 'from 0.5× to 0.75× the gauge widens and stays balanced', Math.abs(pad[0] - pad[1]) < 0.75 && Math.abs(pad2[0] - pad2[1]) < 0.75, JSON.stringify([pad, pad2])); }
+    await p.evaluate(() => Transport.setRate(1)); await p.waitForTimeout(600);
+    ok(tag + 'back at 1× the gauge looks like the other strip buttons again, as wide as Full screen', await p.evaluate(() => Math.abs(document.querySelector('#spdBtn').offsetWidth - document.querySelector('#btnFull').offsetWidth) < 0.5 && document.querySelector('#spdBtn').getAttribute('aria-pressed') === 'false' && !document.querySelector('#spdBtn').classList.contains('on')));
 
     // nothing collides at other widths, in full screen, or with the selector; the guard reports nothing new
     for (const w of [1000, 760, 520]) {
@@ -152,7 +160,7 @@ const URL = disk => 'http://localhost:' + (process.env.PORT || 8123) + '/index.h
     const keys = await p.evaluate(() => { Transport.setRate(0.5); return { set: Object.keys(S.set).filter(k => /speed|^rate$|playbackRate/i.test(k)), json: JSON.stringify(S.set).match(/"(playback|speed)[^"]*"/gi) }; });
     ok(tag + 'the speed is not in the settings', keys.set.length === 0 && !keys.json, JSON.stringify(keys));
     await p.setInputFiles('#audioIn', FX + '/stereo.wav'); await p.waitForFunction(() => S.audio && (S.audio.buffer || S.audio.disk)); await p.waitForTimeout(800);
-    ok(tag + 'opening a sound file puts the speed back to 1×', await p.evaluate(() => Transport.rate === 1 && document.querySelector('#spdVal').hidden));
+    ok(tag + 'opening a sound file puts the speed back to 1×', await p.evaluate(() => Transport.rate === 1 && !document.querySelector('#spdBtn').classList.contains('on')));
     await p.evaluate(() => Transport.setRate(0.75)); await p.setInputFiles('#pdfIn', FX + '/score.pdf'); await p.waitForFunction(() => S.pdf && S.pdf.keep.length > 0); await p.waitForTimeout(800);
     ok(tag + 'opening a score puts the speed back to 1×', await p.evaluate(() => Transport.rate === 1));
 

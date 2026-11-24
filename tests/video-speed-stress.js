@@ -48,10 +48,10 @@ const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + n
       ok(tag + 'a switch near the end of the sound, finishing at ' + r + '×: the clock never steps back, and it stops or runs on cleanly', end.back === 0 && end.rate === r, JSON.stringify(end));
       await p.evaluate(() => Transport.pause());
     }
-    // 7. the picture: nothing about the preview changed in shape (canvas and the strip), the export clock is unaffected
+    // 7. the picture: the preview never changed shape (the gauge grows and shrinks over it), the export clock is unaffected
     await p.evaluate(() => { Transport.pause(); Transport.setRate(1); }); await p.waitForTimeout(300);
-    const same = await p.evaluate(() => { const c = stageCanvas, a = c.style.width + 'x' + c.style.height, w = document.querySelector('#stageStrip').offsetWidth; const out = []; for (const r of [0.5, 0.75, 1.25, 1]) { Transport.setRate(r); out.push(c.style.width + 'x' + c.style.height === a && document.querySelector('#stageStrip').offsetWidth === w); } return out; });
-    ok(tag + 'the picture and the strip keep their size through all four speeds', same.every(Boolean), JSON.stringify(same));
+    const same = await p.evaluate(async () => { const c = stageCanvas, a = c.style.width + 'x' + c.style.height; const out = []; for (const r of [0.5, 0.75, 1.25, 1]) { Transport.setRate(r); await new Promise(q => setTimeout(q, 450)); out.push(c.style.width + 'x' + c.style.height === a); } return out; });
+    ok(tag + 'the picture keeps its size through all four speeds', same.every(Boolean), JSON.stringify(same));
     await p.close();
   }
   ok('no page errors or console errors through all of it', errs.length === 0, errs.slice(0, 4).join(' | '));

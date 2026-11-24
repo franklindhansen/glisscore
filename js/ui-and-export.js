@@ -61,7 +61,7 @@ function syncAudioCard() {
     const dx = x0 - b.getBoundingClientRect().left; if (Math.abs(dx) > 0.5 && !reducedMotion()) b.animate([{ transform: 'translateX(' + dx + 'px)' }, { transform: 'none' }], { duration: 280, easing: EASE_GLIDE });
     extras.forEach((e, i) => { if (was[i] && !e.hidden) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE_OUT }); });
   }
-  if (on && S.audio) { $('#scAudT').textContent = busyName || 'New audio'; $('#scAudD').textContent = 'Replacing ' + S.audio.name + '.'; }
+  if (on && S.audio) { $('#scAudT').textContent = busyName || 'New audio'; $('#scAudD').textContent = 'Replacing ' + audName() + '.'; }
 }
 function setChips() {
   titleFlipMark();
@@ -79,9 +79,10 @@ function setChips() {
   }
   if (!S.audio && busyMsg && busyKind === 'audio' && S.pdf) { h += holder('audio', busyName); seenNow.audio = busyName; }          // with no score the progress is on the Open audio button instead, and the chip appears when the sound is ready
   if (S.audio) {
-    const aEdited = typeof aeFromApp === 'function' && !aeSame(aeFromApp(), AE_DEFAULT);          // the applied sound settings, trim, or fades differ from how the file came in
+    const aEdited = typeof aeFromApp === 'function' && (!aeSame(aeFromApp(), AE_DEFAULT) || (!!S.audio.srcs && !partsSame(S.set.parts, partsAll(S.audio.srcs))));          // the applied sound settings, trim, or fades differ from how the file came in
+    const pt = audPartAt(S.time), lone = !pt && S.audio.srcs && S.audio.srcs.length > 1 && S.audio.parts && audLive().length === 1 ? S.audio.parts[audLive()[0].j].n : S.audio.name, shown = pt ? pt.name : lone, said = pt ? tx('aud.partname', { name: pt.name, i: pt.pos, n: pt.n }) : lone;          // several files: the chip names the part under the playhead, with its place ("2 / 3") where one file shows its format
     h += '<div class="chip' + fresh('audio', S.audio.name) + settled('audio') + '" data-k="audio"><button class="chip-icon" type="button" data-remove="audio" aria-label="Remove audio" title="Remove audio"><span class="ic">' + svgIcon.audio + '</span><span class="x">' + xIcon + '</span></button>'
-      + '<button class="chip-main" type="button" data-audio title="' + esc(S.audio.name) + '. Click to open the Audio Editor." aria-label="' + esc(S.audio.name) + (aEdited ? ', edited' : '') + '. Open the Audio Editor"><span class="chip-label"><span class="chip-name">' + esc(fileBase(S.audio.name)) + '</span><small class="chip-meta">' + esc(audioFmt(S.audio.name)) + '</small></span>' + (aEdited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
+      + '<button class="chip-main" type="button" data-audio title="' + esc(said) + '. Click to open the Audio Editor." aria-label="' + esc(said) + (aEdited ? ', edited' : '') + '. Open the Audio Editor"><span class="chip-label"><span class="chip-name">' + esc(fileBase(shown)) + '</span><small class="chip-meta">' + esc(pt ? peOf(pt.pos, pt.n) : audioFmt(lone)) + '</small></span>' + (aEdited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
   }
   const oldW = {}; el.querySelectorAll('.chip.busy').forEach(c => { oldW[c.dataset.k] = c.getBoundingClientRect().width; });
   el.innerHTML = h; seen.pdf = S.pdf ? S.pdf.name : (seenNow.pdf || null); seen.audio = S.audio ? S.audio.name : (seenNow.audio || null);
@@ -167,7 +168,7 @@ function updateFileButtons() {
   $('#btnPdf').title = 'Change PDF'; $('#btnAudio').title = aud ? 'Change Audio' : 'Open Audio';
   $('#btnPdf2').textContent = pdf ? 'Change PDF' : 'Open PDF';
   syncAudioCard(); $('#scAudio').classList.toggle('on', aud);
-  $('#scAudT').textContent = aud ? S.audio.name : 'Audio editor'; $('#scAudD').textContent = aud ? fmt(S.audio.duration) + ' loaded. Edit it here, or add a score to make a video.' : 'Clean up noise, shape the sound, trim, and export. No score needed.';
+  $('#scAudT').textContent = aud ? audName() : 'Audio editor'; $('#scAudD').textContent = aud ? fmt(S.audio.duration) + ' loaded. Edit it here, or add a score to make a video.' : 'Clean up noise, shape the sound, trim, and export. No score needed.';
   /* settings stay visible but dimmed until there is a score to apply them to */
   document.querySelectorAll('.panel .group').forEach(g => { g.inert = !pdf; });
   $('.panel').classList.toggle('locked', !pdf);
@@ -195,7 +196,7 @@ function updateButtons() {
   syncExport(); $('#btnThumb').disabled = !has;
   if (typeof syncFadeLens === 'function') syncFadeLens();             // an automatic fade length follows the video's length
   $('#bFit').disabled = $('#zoom').disabled = $('#zoomOut').disabled = $('#zoomIn').disabled = !has; syncSysBusy();
-  $('#stageStrip').hidden = !S.pdf; if (!S.pdf) szReset(false); try { layoutStage(); } catch (e) {}          // the picture makes room for the full screen button once there is one
+  $('#stageStrip').hidden = !S.pdf; if (!S.pdf) szReset(false); try { layoutStage(); } catch (e) {}          // the strip's size follows the stage
   $('#bStart').disabled = !has;
   $('#tTot').textContent = fmt(duration());
 }
@@ -242,7 +243,14 @@ function updateInfo() {
 let lastTimeStr = '';
 function updateTimeUI(force) {
   const s = fmt(S.time - S.vStart); if (s !== lastTimeStr || force) { lastTimeStr = s; $('#tNow').textContent = s; }
-  updateInfo();
+  updateInfo(); chipPartSync();
+}
+/* the audio chip follows the playhead across a seam: its name and its place ("2 / 3") change where they are, never the chip itself (it does not rise in again; that is for a new file) */
+function chipPartSync() {
+  if (!S.audio) return; const pt = audPartAt(S.time), key = pt ? pt.j + '/' + pt.n : '', el = document.querySelector('#chips .chip[data-k=audio]'); if (!el || el._part === key) return; el._part = key;
+  const b = el.querySelector('.chip-main'), nm = el.querySelector('.chip-name'), mt = el.querySelector('.chip-meta'); if (!b || !nm || !mt) return;
+  const said = pt ? tx('aud.partname', { name: pt.name, i: pt.pos, n: pt.n }) : S.audio.name, edited = !!el.querySelector('.chip-dot');
+  nm.textContent = fileBase(pt ? pt.name : S.audio.name); mt.textContent = pt ? peOf(pt.pos, pt.n) : audioFmt(S.audio.name); b.title = said + '. Click to open the Audio Editor.'; b.setAttribute('aria-label', said + (edited ? ', edited' : '') + '. Open the Audio Editor');
 }
 function followPlayhead() {
   const x = t2x(S.time), sc = TL.scroller;
@@ -1032,7 +1040,7 @@ function envInfo() {
   } catch (e) { out.push('WebGL check failed: ' + e.message); }
   if (actx) out.push('Audio output: ' + actx.sampleRate + ' Hz, state ' + actx.state);
   if (S.pdf) out.push('Score: ' + S.pdf.n + ' pages, page aspect ' + S.pdf.aspect.toFixed(3));
-  if (S.audio) out.push('Audio file: ' + S.audio.name + ', ' + S.audio.duration.toFixed(1) + ' s, ' + audSr() + ' Hz, ' + audCh() + ' ch');
+  if (S.audio) out.push('Audio file: ' + audName() + ', ' + S.audio.duration.toFixed(1) + ' s, ' + audSr() + ' Hz, ' + audCh() + ' ch');
   return out;
 }
 /* An AAC encoder starts its output with a little padding (its filter delay), so the file's sound would start late. The size of it differs between encoders, so it is measured here:

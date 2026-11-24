@@ -241,16 +241,13 @@ function selNeed(idx, hpx) {
     SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();
   })().catch(e => { console.warn('Selector page draw failed', e); if (SEL.want !== want) return; SEL.want = ''; if (SEL.retry !== want) { SEL.retry = want; setTimeout(selPaint, 300); } });          // one retry, so a failed draw never leaves the pane grey
 }
-/* The page, plain: it fits the pane with a small margin, the same size for every page. Each Selection is outlined (the current one bright, the others faint) and numbered in reading order. */
+/* The page, plain: it fills the pane (one gap, `--pic-inset`; the strips float over it), the same size for every page. Each Selection is outlined (the current one bright, the others faint) and numbered in reading order. */
 function selPaint() {
   const cv = $('#selCv'), key = SEL.key; if (key == null || !S.pdf) return;
   const k = Math.min(3, 2 * Math.max(1, window.devicePixelRatio || 1)), w = Math.max(2, Math.round(cv.clientWidth * k)), h = Math.max(2, Math.round(cv.clientHeight * k));
   if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
   const g = cv.getContext('2d'), idx = sysPage(key), pa = S.pdf.aspect, { W, H } = outputSize(), box = sysFit(key, W, H).box;
-  const m = 14 * k, controls = $('.sys-controls'), css = getComputedStyle(controls);
-  let u = Math.max(1, Math.min((w - 2 * m) / pa, h - 2 * m)), oy = (h - u) / 2;
-  const row = (controls.offsetHeight + parseFloat(css.bottom) + parseFloat(css.rowGap)) * k;          // the strips along the bottom never cover the page: when the page would reach them it gives them a row of their own, as the preview does
-  if (oy < row && h > row + 3 * m) { u = Math.max(1, Math.min((w - 2 * m) / pa, h - m - row)); oy = m + (h - m - row - u) / 2; }
+  const m = cvNum('--pic-inset') * k, u = Math.max(1, Math.min((w - 2 * m) / pa, h - 2 * m)), oy = (h - u) / 2;          // the page fills the pane, as the preview does; the strips float over it
   const ox = (w - u * pa) / 2, X = x => ox + x * u, Y = y => oy + y * u;
   SEL.geo = { u, ox, oy, idx, pa, w, h, box, k };
   selNeed(idx, Math.ceil(u / 200) * 200);
@@ -322,7 +319,7 @@ function selClick(e) {
 function selBind() {
   const wrap = $('#stageWrap'); let down = null;
   wrap.addEventListener('pointerdown', e => { down = e.button === 0 && e.target.closest('#sysSel') && !e.target.closest('.sys-nav') ? [e.clientX, e.clientY] : null; });
-  wrap.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) selClick(e); down = null; });          // a pan that captured the pointer still ends here
+  wrap.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < DRAG_PX) selClick(e); down = null; });          // a pan that captured the pointer still ends here
   wrap.addEventListener('pointercancel', () => { down = null; });
   const step = d => { const pages = selPages(), i = pages.findIndex(q => q.page === sysPage(SEL.key)), to = pages[i + d]; if (to) selJump(to.key); };
   document.querySelectorAll('input[name=selMode]').forEach(r => r.addEventListener('change', () => { if (r.checked && SEL.geo) sysSetFull(SEL.geo.idx, r.value === 'full'); const sg = $('#selMode'); if (sg._place) sg._place(true); }));
@@ -378,7 +375,7 @@ function selMarkBind() {
     if (ERASE.on) { eraseMove(e); return; }
     const p = selPt(e);
     if (!G) { cv.style.cursor = SEL_CURSOR[selHit(e).t] || ''; return; }
-    if (!G.moved && Math.hypot(e.clientX - G.sx, e.clientY - G.sy) < 4) return; G.moved = true;
+    if (!G.moved && Math.hypot(e.clientX - G.sx, e.clientY - G.sy) < DRAG_PX) return; G.moved = true;
     const y = clamp(p.y, 0, 1), t = G.t, i = G.base.indexOf(G.box);
     if (t === 'new') M.live = sysPush(G.base, 'new', 0, clamp(G.p.y, 0, 1), y);
     else if (i >= 0 && (t === 'left' || t === 'right')) { const sd = sysSides(G.box, t, p.x / geo.pa); M.live = { boxes: G.base, out: G.base.map(q => [q.top, q.bottom]), cur: i, lr: sd }; }          // only this Selection's side moves; the others stay
@@ -465,7 +462,7 @@ function eraseChip() {
 function eraseCancel() { if (!ERASE.G) return; ERASE.G = null; selPaintSoon(); }
 function eraseMore(e) {
   const G = ERASE.G, geo = SEL.geo; if (!G || !geo || G.idx !== geo.idx) return;
-  if (G.pend) { if (Math.hypot(e.clientX - G.start[0], e.clientY - G.start[1]) < 4) return; G.pend = null; eraseMore({ clientX: G.start[0], clientY: G.start[1] }); }
+  if (G.pend) { if (Math.hypot(e.clientX - G.start[0], e.clientY - G.start[1]) < DRAG_PX) return; G.pend = null; eraseMore({ clientX: G.start[0], clientY: G.start[1] }); }
   const p = erasePt(e); if (!sysInCut(G.box, p.x, p.y)) return;          // only points inside the system's cut are kept; the stroke carries on when the pointer comes back in
   if (G.last && Math.hypot(p.px - G.last[0], p.py - G.last[1]) < 2.5 * p.sx) return;          // a new point only once the pointer has moved a little
   G.last = [p.px, p.py]; G.s.p.push(+p.x.toFixed(5), +p.y.toFixed(5)); selPaintSoon();

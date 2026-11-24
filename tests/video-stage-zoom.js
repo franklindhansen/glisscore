@@ -65,12 +65,12 @@ const FX = process.env.S || 'tests/fixtures', K = '__keyframes';
     await p.close(); }
   { const p = await open(1300, 900); await p.click('#szIn'); const tr = await p.evaluate(() => document.querySelector('#stage').style.transition);
     ok('Otherwise, zoom glides', /transform/.test(tr), tr); await p.close(); }
-  // small stages: the strip never covers the picture
+  // small stages: the strip sits inside the stage, floating over the picture, which fills the stage
   for (const [VW, VH] of [[1040, 700], [700, 600], [390, 800], [1040, 420]]) for (const scheme of ['light', 'dark']) {
     const p = await open(VW, VH, { colorScheme: scheme }); await p.waitForTimeout(300);
     const r = await p.evaluate(() => { const s = document.querySelector('.stage-strip').getBoundingClientRect(), c = document.querySelector('#stage').getBoundingClientRect(), w = document.querySelector('#stageWrap').getBoundingClientRect();
-      return { hit: s.left < c.right && s.right > c.left && s.top < c.bottom && s.bottom > c.top, inside: s.left >= w.left - 0.5 && s.right <= w.right + 0.5 && s.top >= w.top - 0.5 && s.bottom <= w.bottom + 0.5, over: document.documentElement.scrollWidth > innerWidth }; });
-    ok(VW + 'x' + VH + ' ' + scheme + ': the strip sits inside the stage and never covers the picture at 1x', !r.hit && r.inside && !r.over, JSON.stringify(r)); await p.close();
+      return { fill: Math.abs(c.width - (w.width - 2)) <= 1.5 || Math.abs(c.height - (w.height - 2)) <= 1.5, inside: s.left >= w.left - 0.5 && s.right <= w.right + 0.5 && s.top >= w.top - 0.5 && s.bottom <= w.bottom + 0.5, over: document.documentElement.scrollWidth > innerWidth }; });
+    ok(VW + 'x' + VH + ' ' + scheme + ': the strip sits inside the stage and the picture fills the stage at 1x', r.fill && r.inside && !r.over, JSON.stringify(r)); await p.close();
   }
   // System: with the preview zoomed, a press on the View strip is a click on its button, never a pan, and each of the four presets works (the preview keeps its zoom, clamped)
   { const p = await open(1300, 900);

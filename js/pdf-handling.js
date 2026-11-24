@@ -157,10 +157,10 @@ function glideFrom(was) {
 function glideStep(dt) {
   const g = TL.glide; if (!g) return false; TL.staticDirty = true;   // page blocks and the waveform follow the drawn handles
   if ((TL.drag && TL.drag.kind === 'turn') || reducedMotion()) { TL.glide = null; return true; }       // dragging and nudging are never delayed
-  const w = 2 * Math.PI / 0.4, z = 0.78, n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; let moving = false;
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n; let moving = false;
   for (const k in g) {
     const s = g[k];
-    for (let i = 0; i < n; i++) { s.v += (-w * w * s.d - 2 * z * w * s.v) * h; s.d += s.v * h; }
+    for (let i = 0; i < n; i++) { s.v += springAcc(s.d, s.v, 0, TL_SPRING.glide) * h; s.d += s.v * h; }
     if (Math.abs(s.d) > 0.002 || Math.abs(s.v) > 0.01) moving = true; else delete g[k];
   }
   if (!moving) TL.glide = null;
@@ -209,7 +209,7 @@ function normalizeTurns() {
   }
 }
 /* History for the settings: every setting that alters the video's result is part of a step. The audio ones (and the EQ and Imager) belong to the Audio Editor's steps, the page layout has its own field, and where you are in the app is never a step. */
-const HS_OWN = ['audioKey', 'aeView', 'pageLayout', 'fx', 'bp', 'sysSplit'], HS_STRUCT = ['firstAlone', 'creditsOn', 'creditsAt', 'creditsWithLast'];
+const HS_OWN = ['audioKey', 'parts', 'aeView', 'pageLayout', 'fx', 'bp', 'sysSplit'], HS_STRUCT = ['firstAlone', 'creditsOn', 'creditsAt', 'creditsWithLast'];
 const outSet = () => { const o = {}; Object.keys(DEFAULTS).forEach(k => { if (!HS_OWN.includes(k) && !AE_SET.includes(k)) o[k] = S.set[k]; }); return o; };
 const HS_GROUPS = [
   ['Fades', ['fadesOn', 'fadeIn', 'fadeOut', 'fadeLen', 'fadeOutLen', 'fadeSplit', 'fadeStyle', 'fadeShape', 'fadeAuto', 'fadeAutoOut']],
@@ -237,13 +237,15 @@ document.addEventListener('keydown', e => { if (e.repeat) return; if (e.target.m
 document.addEventListener('pointerup', () => { if (HB.open) setTimeout(hsClose, 0); });
 document.addEventListener('change', () => { if (HB.open) setTimeout(hsClose, 0); });
 const audSnap = () => { const o = { fx: fxClone(S.set.fx), bp: Object.assign({}, S.set.bp) }; AE_SET.forEach(k => { o[k] = S.set[k]; }); return o; };
-const snap = () => ({ lay: S.set.pageLayout, set: outSet(), turns: S.turns.slice(), edited: S.turnsEdited, ph: S.ph.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, pdf: S.pdf ? recipeOf() : null, aud: audSnap(), sys: S.pdf ? sysSnap() : null, sp: S.pdf && sysOn() ? sysStops(S.spreads) : null });
+const snap = () => ({ lay: S.set.pageLayout, set: outSet(), turns: S.turns.slice(), edited: S.turnsEdited, ph: S.ph.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, pdf: S.pdf ? recipeOf() : null, aud: audSnap(), parts: S.set.parts.map(q => Object.assign({}, q)), key: S.set.audioKey, sys: S.pdf ? sysSnap() : null, sp: S.pdf && sysOn() ? sysStops(S.spreads) : null });
 function applySnap(h) { HB.quiet = true; try { applySnapIn(h); } finally { HB.quiet = false; hsClose(); } }
 function applySnapIn(h) {
   let struct = false;
   if (h.set) { const set = Object.assign({}, h.set, { fadeShape: aeShape(h.set.fadeShape) }), ch = Object.keys(set).filter(k => set[k] !== S.set[k]); if (ch.length) { ch.forEach(k => { S.set[k] = set[k]; }); struct = ch.some(k => HS_STRUCT.includes(k)); saveSettings(); stageDirty = true; TL.staticDirty = true; TL.overlayDirty = true; syncControls(); layoutStage(); } }
   const layChanged = !!h.lay && h.lay !== S.set.pageLayout; if (layChanged) { S.set.pageLayout = h.lay; saveSettings(); syncPageLayout(true); syncFirstAlone(); if (S.pdf) { S.spreads = buildSpreads(); S.time = S.vStart; } }
   if (h.aud) { AE_SET.forEach(k => { S.set[k] = h.aud[k]; }); S.set.audioFadeShape = aeShape(S.set.audioFadeShape); S.set.fx = fxClone(h.aud.fx); S.set.bp = Object.assign({}, h.aud.bp); saveSettings(); stageDirty = true; fxGet(soundSet().fx).then(() => { stageDirty = true; }, () => {}); } S.turns = h.turns.slice(); S.turnsEdited = h.edited; S.ph = h.ph ? h.ph.slice() : new Array(h.turns.length).fill(false); if (h.vStart !== undefined) { S.vStart = h.vStart; S.vEndSet = h.vEndSet; } if (h.creditsEnd !== undefined) S.creditsEnd = h.creditsEnd;
+  if (h.key !== undefined && h.parts && S.audio && S.audio.srcs && h.parts.every(q => S.audio.srcs.some(x => x.k === q.k))) S.set.audioKey = h.key;          // and which files the Audio Editor's changes belong to (a part added or taken out changed it)
+  if (h.parts && S.audio && S.audio.srcs && !partsSame(h.parts, S.set.parts)) audioSwap(h.parts);          // the parts come back too: the audio is built again from them
   SYS.hold = null;          // the turns come from this step; a page that is found again because of it holds them afresh
   if (h.pdf && S.pdf && recipeSig(h.pdf) !== recipeSig(recipeOf())) { if (h.sp && sysOn()) S.spreads = h.sp; setRecipe(h.pdf); S.spreads = buildSpreads(); setChips(); }       // the pages come back too
   if (struct && !layChanged && S.pdf) { S.spreads = buildSpreads(); S.time = S.vStart; }
@@ -320,6 +322,7 @@ function mainStepLabel(a, b) {
   if (a.pdf && b.pdf && recipeSig(a.pdf) !== recipeSig(b.pdf)) parts.push('PDF: ' + peStepLabel(a.pdf, b.pdf));
   else if (!!a.pdf !== !!b.pdf) parts.push(b.pdf ? 'PDF opened' : 'PDF removed');
   if (a.aud && b.aud && JSON.stringify(a.aud) !== JSON.stringify(b.aud)) { let t = 'Audio'; try { const r = aeRecords(a.aud, b.aud); if (r.length) t = 'Audio: ' + r[0].label + (r.length > 1 ? ' + ' + (r.length - 1) + ' more' : ''); } catch (e) {} parts.push(t); }
+  if (a.parts && b.parts && !partsSame(a.parts, b.parts)) parts.push(a.parts.length !== b.parts.length ? 'Audio parts' : a.parts.some((q, i) => q.k !== b.parts[i].k) ? 'Audio order' : 'Audio seam');
   if (a.vStart !== b.vStart || a.vEndSet !== b.vEndSet) parts.push('Trim');
   if (a.creditsEnd !== b.creditsEnd) parts.push('Credits');
   if (a.turns.length !== b.turns.length) parts.push('Page turns'); else if (a.turns.some((v, i) => v !== b.turns[i])) parts.push(a.turns.filter((v, i) => v !== b.turns[i]).length === 1 ? 'Moved a page turn' : 'Page turns');
@@ -407,7 +410,7 @@ function audioGain() {
     if (loudAppMemo.k !== k) { const i = aeLoudInfo(s); loudAppMemo = { k: i && i.ready ? k : '', g: i && i.g ? i.g : 1 }; if (!(i && i.ready)) loudEnsure(s).then(() => { const j = aeLoudInfo(s); if (j && j.ready) TL.staticDirty = true; }, () => {}); }
     return loudAppMemo.g;
   }
-  const key = [s.normalize, s.normPeakDb, s.gainDb, S.vStart, vEnd(), s.audioFades, s.audioFadeLen, s.audioFadeOutLen, s.audioFadeShape, TP_VER, S.audio ? S.audio.name + S.audio.duration + fxKey(s.fx) + (fxPeek(s.fx) ? 1 : 0) : ''].join('|');
+  const key = [s.normalize, s.normPeakDb, s.gainDb, S.vStart, vEnd(), s.audioFades, s.audioFadeLen, s.audioFadeOutLen, s.audioFadeShape, TP_VER, S.audio ? audTag() + S.audio.duration + fxKey(s.fx) + (fxPeek(s.fx) ? 1 : 0) : ''].join('|');
   if (normCache.key !== key) normCache = { key, v: levelFor(s.normalize, s.gainDb, S.vStart, vEnd()) };
   return normCache.v;
 }

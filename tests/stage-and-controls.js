@@ -10,10 +10,10 @@ const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + n
   // full screen button
   const bad = [];
   for (const [w, h] of [[1300, 800], [1000, 640], [820, 560], [700, 500], [560, 640], [390, 800], [1000, 420], [1300, 440]]) {
-    const p = await open(w, h, true), r = await p.evaluate(() => { const f = document.querySelector('#btnFull').getBoundingClientRect(), s = document.querySelector('#stage').getBoundingClientRect(); return { hit: f.left < s.right && f.right > s.left && f.top < s.bottom && f.bottom > s.top, f: [f.left, f.top, f.right, f.bottom].map(Math.round), s: [s.left, s.top, s.right, s.bottom].map(Math.round) }; });
+    const p = await open(w, h, true), r = await p.evaluate(() => { const f = document.querySelector('#btnFull').getBoundingClientRect(), s = document.querySelector('#stage').getBoundingClientRect(), w = document.querySelector('#stageWrap').getBoundingClientRect(), k = 2 * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pic-inset')) || 0); return { hit: !(f.left >= w.left && f.right <= w.right && f.top >= w.top && f.bottom <= w.bottom) || !(Math.abs(s.width - (w.width - k)) <= 1.5 || Math.abs(s.height - (w.height - k)) <= 1.5), f: [f.left, f.top, f.right, f.bottom].map(Math.round), s: [s.left, s.top, s.right, s.bottom].map(Math.round) }; });
     if (r.hit) bad.push(w + 'x' + h + ' ' + JSON.stringify(r)); await p.close();
   }
-  ok('The full screen button never overlaps the preview picture', !bad.length, bad.join(' | '));
+  ok('The full screen button sits inside the stage, floating over the picture, which fills the stage', !bad.length, bad.join(' | '));
   // page turn drag while playing
   { const p = await open(1300, 800, true), K = '__keyframes';
     const r = await p.evaluate(async K => {

@@ -221,7 +221,7 @@ function tpGet(buffer, peaks) {
 const audCh = () => S.audio.buffer ? S.audio.buffer.numberOfChannels : S.audio.ch;
 const audSr = () => S.audio.buffer ? S.audio.buffer.sampleRate : S.audio.sr;
 const audLen = () => S.audio.buffer ? S.audio.buffer.length : S.audio.frames;
-const srcTp = src => src.buffer ? tpGet(src.buffer, src.peaks) : (src.tp || src.peaks);          // true peaks when they are known, else the sample peaks
+const srcTp = src => src.preview ? src.tp : src.buffer ? tpGet(src.buffer, src.peaks) : (src.tp || src.peaks);          // true peaks when they are known, else the sample peaks; a drag's preview carries its own, moved with its parts (its buffer is still the old order's)
 const srcLen = src => src.buffer ? src.buffer.length : src.frames;
 const DW = { at: -1, n: 0, len: 0, chans: null, busy: false };
 function diskWindow(at, n) {          // the latest read of n frames from the store near at (one read at a time); null until the first one is in
@@ -230,7 +230,7 @@ function diskWindow(at, n) {          // the latest read of n frames from the st
 }
 /* a part of the app that still works only on a recording held in memory says so, instead of failing, when the recording is on the disk store. Gives true when it said so */
 const fxChannels = () => Math.min(2, audCh());
-const fxKey = fx => S.audio.name + '|' + audLen() + '|' + fxSig(fx, fxChannels());
+const fxKey = fx => audTag() + '|' + audLen() + '|' + fxSig(fx, fxChannels());
 /* EQ and Imager over a recording held in memory, by the app's own sums (audio-fx.js, the code the disk store runs) instead of the browser's silent renderer.
    The two give the same samples, but Safari's fingerprinting protection adds a little noise to whatever its renderer hands back to a page; the app's own sums are never touched.
    Worked a block at a time with a pause whenever a few milliseconds have gone by, so the page stays smooth. */
@@ -373,7 +373,7 @@ const NR = new Function(NR_CODE + '; return { nrLearn: nrLearn, nrProcess: nrPro
 const NRC = new Map(), NRJ = { pv: null, prog: 0, onProg: null };
 const nrHash = a => { let h = 2166136261; for (let i = 0; i < a.length; i++) { h ^= Math.round(a[i] * 10) & 0xffff; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 const nrSig = n => [n.mode, n.reduction, n.sensitivity, n.smoothing, nrHash(n.profile || []), n.hum ? n.hum.f + ':' + n.hum.n.join(',') : ''].join('|');
-const nrKey = n => S.audio.name + '|' + audLen() + '|' + nrSig(n);
+const nrKey = n => audTag() + '|' + audLen() + '|' + nrSig(n);
 const nrCleans = n => !!(n.profile && n.reduction > 0), nrReady = n => nrCleans(n) || !!n.hum;          // the noise stage has work: a learned noise to turn down, or a mains hum to take out
 function nrPeek(n, listen) { if (!S.audio || !nrReady(n)) return null; const h = NRC.get(nrKey(n) + (listen ? '|L' : '')); return h && !h.then ? h : null; }
 function nrRun(buf, nch, n, onProg) {
@@ -478,7 +478,7 @@ function seRun(buf, edits) {
   });
 }
 /* the sound after the cleaning stage (noise reduction, then Spectra's rectangles) */
-const seKey = fx => (nrReady(fx.noise) ? nrKey(fx.noise) : S.audio.name + '|' + audLen()) + '|se|' + seSig(fx.spec);
+const seKey = fx => (nrReady(fx.noise) ? nrKey(fx.noise) : audTag() + '|' + audLen()) + '|se|' + seSig(fx.spec);
 async function preGet(fx, listen, opts) {
   if (S.audio.disk) throw new Error('The tools are not on the disk store yet.');
   if (listen) return nrGet(fx.noise, true, opts);
@@ -496,7 +496,7 @@ function prePeek(fx, listen) {
 }
 
 /* ---------------- state ---------------- */
-const DEFAULTS = { audioKey: '', fx: FX_DEFAULT, flipDur: 1, slideDur: 0.5, ref: 'end', bend: 55, firstAlone: true, pageLayout: 'spread', margin: 3, letterbox: false, gutter: 35, bg: '#000000', aspect: '16:9', res: 2160, transition: 'flip', slideDir: 'in', creditsOn: false, creditsAt: 'end', creditsWithLast: true, creditsEarly: false, creditsFont: '', creditsBase: 'Hanken Grotesk', credTitleB: false, credTitleI: false, credTitleFont: '', credL2B: false, credL2I: false, credL2Font: '', credL3B: false, credL3I: false, credL3Font: '', shadowsOn: true, fadesOn: true, fadeIn: true, fadeOut: true, fadeLen: 1, fadeOutLen: 1, fadeSplit: false, fadeStyle: 'black', fadeShape: KFX.FADE_DEFAULT, fps: 30, method: 'auto', codec: 'avc', divider: 30, sysSplit: 0.5, turnShadow: 100, turnSoft: 50, scoreAmt: 0, scoreSoft: 50, invert: false, ink: '#fcfcfc', fadeAuto: true, fadeAutoOut: null, normalize: false, normBy: 'peak', normLufs: -14, normPreset: 'stream', limiter: false, normPeakDb: -1, gainDb: 0, audioFades: false, audioFadeShape: KFX.FADE_DEFAULT, audioFormat: 'wav24', audioFadeLen: 0.5, audioFadeOutLen: null, videoQuality: 'standard', audioKbps: 256, audioRate: 0, tagsOn: false, tagTitle: '', tagArtist: '', tagAlbumArtist: '', tagAlbum: '', tagYear: '', tagTrack: '', tagDisc: '', tagComposer: '', tagWork: '', tagMovement: '', tagMovementNo: '', tagGenre: '', tagComment: '', tagShowWork: false, tagCompilation: false, matchGain: false, bp: {}, aeView: 'wave' };
+const DEFAULTS = { audioKey: '', fx: FX_DEFAULT, flipDur: 1, slideDur: 0.5, ref: 'end', bend: 55, firstAlone: true, pageLayout: 'spread', margin: 3, letterbox: false, gutter: 35, bg: '#000000', aspect: '16:9', res: 2160, transition: 'flip', slideDir: 'in', creditsOn: false, creditsAt: 'end', creditsWithLast: true, creditsEarly: false, creditsFont: '', creditsBase: 'Hanken Grotesk', credTitleB: false, credTitleI: false, credTitleFont: '', credL2B: false, credL2I: false, credL2Font: '', credL3B: false, credL3I: false, credL3Font: '', shadowsOn: true, fadesOn: true, fadeIn: true, fadeOut: true, fadeLen: 1, fadeOutLen: 1, fadeSplit: false, fadeStyle: 'black', fadeShape: KFX.FADE_DEFAULT, fps: 30, method: 'auto', codec: 'avc', divider: 30, sysSplit: 0.5, turnShadow: 100, turnSoft: 50, scoreAmt: 0, scoreSoft: 50, invert: false, ink: '#fcfcfc', fadeAuto: true, fadeAutoOut: null, normalize: false, normBy: 'peak', normLufs: -14, normPreset: 'stream', limiter: false, normPeakDb: -1, gainDb: 0, audioFades: false, audioFadeShape: KFX.FADE_DEFAULT, audioFormat: 'wav24', audioFadeLen: 0.5, audioFadeOutLen: null, videoQuality: 'standard', audioKbps: 256, audioRate: 0, tagsOn: false, tagTitle: '', tagArtist: '', tagAlbumArtist: '', tagAlbum: '', tagYear: '', tagTrack: '', tagDisc: '', tagComposer: '', tagWork: '', tagMovement: '', tagMovementNo: '', tagGenre: '', tagComment: '', tagShowWork: false, tagCompilation: false, matchGain: false, bp: {}, aeView: 'wave', parts: [] };
 /* "Different font for each line" is gone: a line uses its own font, else the shared Font, else the default. Work saved with the switch on keeps its line fonts (the shared one is cleared); with it off it keeps the shared font (the line fonts are cleared), so it looks as it did. */
 const creditsFontsMigrate = o => { if (o && 'creditsFontEach' in o) { (o.creditsFontEach ? ['creditsFont'] : ['credTitleFont', 'credL2Font', 'credL3Font']).forEach(k => { o[k] = ''; }); delete o.creditsFontEach; } return o; };
 const ASPECTS = { '16:9': 16 / 9, '4:3': 4 / 3, '1:1': 1, '4:5': 4 / 5, '9:16': 9 / 16 };
@@ -524,6 +524,7 @@ try {
 } catch (e) {}
 S.set.fx = fxNorm(S.set.fx);
 S.set.audioFadeShape = KFX.fadeShape(S.set.audioFadeShape); S.set.fadeShape = KFX.fadeShape(S.set.fadeShape);          // a curve saved before there were two becomes one of them
+S.set.parts = Array.isArray(S.set.parts) ? S.set.parts.filter(q => q && typeof q.k === 'string' && Number.isInteger(q.i) && Number.isInteger(q.o) && q.o > q.i).map(q => ({ k: q.k, n: String(q.n || ''), i: q.i, o: q.o })) : [];          // the parts of the joined audio: which file, and where in it
 S.set.bp = S.set.bp && typeof S.set.bp === 'object' && !Array.isArray(S.set.bp) ? Object.assign({}, S.set.bp) : {};          // the Audio Editor's Bypass: a flag for each tool that is left out
 /* (declared here so that saveSettings can reach it from the first moment) */
 const HB = { base: null, open: false, quiet: false, timer: 0 };
