@@ -693,12 +693,12 @@ class Renderer {
    Stage (preview)
    ==================================================================== */
 let previewR = null, stageDirty = true;
-const PAGE_WAIT_PAPER = '#d9d6cf', PAGE_FADE_MS = AE_TOOL_MS, PAGE_LABEL_MS = 350;          // dim paper for a page with no picture yet; the sharp picture's fade; how long a page waits before it says why
+const PAGE_FADE_MS = AE_TOOL_MS, PAGE_LABEL_MS = 350;          // dim paper for a page with no picture yet; the sharp picture's fade; how long a page waits before it says why
 const pageFadeMs = () => reducedMotion() ? 80 : PAGE_FADE_MS;
 /* a page's thumbnail, softened, on dim paper: what a page shows until its own picture is made. With `part` (System) it is one part of the page, at the size and place its sharp picture will have, on the page's own paper. */
 function softPage(thumb, w, h, part) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const c = cv.getContext('2d'); c.fillStyle = thumb && part ? '#fff' : PAGE_WAIT_PAPER; c.fillRect(0, 0, w, h);
+  const c = cv.getContext('2d'); c.fillStyle = thumb && part ? TL.C.paper : TL.C.paperWait; c.fillRect(0, 0, w, h);
   if (thumb) {
     const k = Math.min(w / thumb.width, h / thumb.height), tw = thumb.width * k, th = thumb.height * k;
     if ('filter' in c) c.filter = 'blur(' + Math.max(1, Math.round(w / 70)) + 'px)';
@@ -839,7 +839,7 @@ TL.sc = document.createElement('canvas'); TL.sctx = TL.sc.getContext('2d');
 
 function readColors() {
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg') };
+  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg'), paper: g('--paper'), paperWait: g('--paper-wait'), thumbEdge: g('--thumb-edge'), gripTurn: g('--grip-on-turn'), gripCred: g('--grip-on-cred'), shadeGlass: g('--tl-shade-glass') };
   TL.staticDirty = true;
   aeColorsChanged();          // the editors' pictures are drawn again in the new theme, in the same frame
   peColorsChanged();
@@ -932,6 +932,46 @@ function drawRuler(c) {
   }
 }
 function roundRect(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+/* The timeline's shared parts. Each is drawn from the page's tokens (sizes, corners, and type through cvNum and cvFont in core.js; colors through readColors), so a page block, a marker,
+   a grip, or a tag looks the same wherever it is used and follows the theme. A new lane or marker uses these and never gets numbers or colors of its own. */
+const tlFont = { label: () => cvFont('caption', '600'), time: () => cvFont('note'), empty: () => cvFont('body'), tag: () => cvFont('caption', '600') };
+const TL_TIME_DY = 15;          // a block's time line sits this far under its label's top
+/* a block on a lane (a page, a spread, a System page, the credits card): its shape, fill, and edge; what follows is clipped to it */
+function tlBlock(c, x0, x1, y, h, edge) { roundRect(c, x0 + 1, y, Math.max(2, x1 - x0 - 2), h, cvNum('--r-sm')); c.fillStyle = TL.C.block; c.fill(); c.strokeStyle = edge || TL.C.line; c.stroke(); c.clip(); }
+/* a page's picture in a block, on dim paper until it is drawn, with the shared thumbnail edge */
+function tlThumb(c, img, x, y, w, h) { if (img) c.drawImage(img, x, y, w, h); else { c.fillStyle = TL.C.paperWait; c.fillRect(x, y, w, h); } c.strokeStyle = TL.C.thumbEdge; c.strokeRect(x + .5, y + .5, w - 1, h - 1); }
+/* a block's two lines: its name, and its time range in video time */
+function tlBlockText(c, x, y, lbl, a, b) {
+  c.textBaseline = 'top'; c.font = tlFont.label(); c.fillStyle = TL.C.ink; c.fillText(lbl, x, y);
+  c.font = tlFont.time(); c.fillStyle = TL.C.muted; c.fillText(fmt(a - S.vStart) + ' – ' + fmt(b - S.vStart), x, y + TL_TIME_DY);
+}
+/* the words on an empty lane */
+function tlEmpty(c, y, h, txt) { c.fillStyle = TL.C.muted; c.font = tlFont.empty(); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(txt, TL.vw / 2, y + h / 2); c.textAlign = 'left'; }
+/* a marker or grip that is hovered or grabbed glows in its own color, more as it swells */
+function tlGlow(c, col, sc) { if (sc > 1.02) { c.shadowColor = col; c.shadowBlur = (sc - 1) * 60; } }
+/* a marker's handle (a page turn, a system turn, the credits end): a pill in its color, with two grip lines when it has room */
+function tlMark(c, x, cy, w, h, sc, col, grip) {
+  c.save(); tlGlow(c, col, sc); roundRect(c, x - w / 2, cy - h / 2, w, h, w / 2); c.fillStyle = col; c.fill(); c.restore();
+  if (!grip) return;
+  c.strokeStyle = grip; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 2 * sc, cy - 7 * sc); c.lineTo(x - 2 * sc, cy + 7 * sc); c.moveTo(x + 2 * sc, cy - 7 * sc); c.lineTo(x + 2 * sc, cy + 7 * sc); c.stroke(); c.lineWidth = 1;
+}
+/* a grip that trims (the video's start and end brackets): a line from the ruler to the bottom of the lowest lane, and a tab in the ruler on the side it holds (dir 1: a start, the tab after the line; -1: an end, before it) */
+const TL_GRIP = { w: 8, h: 14 };
+function tlGrip(c, x, dir, sc, hot, bottom) {
+  const tw = TL_GRIP.w * sc, th = TL_GRIP.h * sc;
+  c.save(); c.fillStyle = TL.C.accent; if (hot) tlGlow(c, TL.C.accent, sc);
+  c.fillRect(x - 1, 0, 2, bottom);
+  roundRect(c, dir > 0 ? x + 2 : x - 2 - tw, (TL.rulerH - th) / 2, tw, th, cvNum('--r-mark') * sc); c.fill(); c.restore();
+  return tw;
+}
+/* a tag: the dark label over the timeline (a marker's name and time, what a grip will do). y: its top (tlTagY gives the usual places) */
+const tlTagH = () => cvNum('--type-caption') + 2 * cvNum('--gap-label');
+const tlTagY = where => where === 'ruler' ? TL.rulerH + cvNum('--gap-label') : TL.trackY - tlTagH() - cvNum('--gap-tight') < TL.rulerH ? TL.trackY + TL.trackH + cvNum('--gap-sub') : TL.trackY - tlTagH() - cvNum('--gap-tight');
+function tlTag(c, x, y, txt) {
+  const pad = cvNum('--gap-head'), edge = cvNum('--gap-label'), h = tlTagH(); c.font = tlFont.tag(); const w = c.measureText(txt).width + 2 * pad, bx = clamp(x - w / 2, edge, TL.vw - w - edge);
+  c.fillStyle = TL.C.ink; roundRect(c, bx, y, w, h, cvNum('--r-sm')); c.fill();
+  c.fillStyle = TL.C.bg; c.textBaseline = 'middle'; c.fillText(txt, bx + pad, y + h / 2 + .5);
+}
 /* A trim handle drawn as a bracket: "[" for a start (dir 1), "]" for an end (dir -1). It wraps AROUND the content: its inner edge is the
    content's own outline (a rectangle whose corners have radius R), and the bracket is a band of thickness t just outside it, so the curves are
    concentric and match exactly. x is the content's edge, y0 / y1 its top and bottom, arm how far the arms reach in over the content. */
@@ -1000,7 +1040,7 @@ function drawSysBlocks(c) {
     const r = q.page == null ? null : SYS.byPage.get(q.page), cells = !busy && r && r.systems.length ? q.n : 0, card = q.page == null;
     c.save(); c.globalAlpha = dim;
     if (bp < 1) { const k = rvGrow(bp, clamp((q.a - S.vStart) / Math.max(1e-6, vEnd() - S.vStart), 0, 1)), e = 1 - Math.pow(1 - k, 3); c.globalAlpha = e * dim; c.translate(0, (1 - e) * 8); }
-    roundRect(c, x0 + 1, trackY, Math.max(2, x1 - x0 - 2), trackH, 7); c.fillStyle = C.block; c.fill(); c.strokeStyle = card ? C.cred : C.line; c.stroke(); c.clip();
+    tlBlock(c, x0, x1, trackY, trackH, card ? C.cred : C.line);
     if (at(S.time, q.a, q.b, q.i1)) { c.save(); c.globalAlpha *= .07; c.fillStyle = C.accent; c.fillRect(x0, trackY, x1 - x0, trackH); c.restore(); }          // the block under the playhead
     for (let j = 0; j < cells; j++) {
       const [ca, cb] = spreadBounds(q.i0 + j);
@@ -1008,15 +1048,8 @@ function drawSysBlocks(c) {
       if (j) { c.save(); c.globalAlpha *= .6; c.fillStyle = C.turnSys; c.fillRect(Math.round(t2x(ca)), trackY, 1, trackH); c.restore(); }
     }
     const tx = Math.max(x0 + 7, 7), y = trackY + TL_PAD;
-    if (!card) {
-      const img = slotThumb(q.page); if (img) c.drawImage(img, tx, y, tw, th); else { c.fillStyle = PAGE_WAIT_PAPER; c.fillRect(tx, y, tw, th); }
-      c.strokeStyle = 'rgba(0,0,0,.25)'; c.strokeRect(tx + .5, y + .5, tw - 1, th - 1);
-    }
-    const lbl = card ? 'Credits' : 'p. ' + pageNo(q.page);
-    c.font = '600 12px "Hanken Grotesk",system-ui,sans-serif'; c.textBaseline = 'top';
-    c.fillStyle = C.ink; c.fillText(lbl, tx + 1, y + th + 6);
-    c.fillStyle = C.muted; c.font = '11px "Hanken Grotesk",system-ui,sans-serif';
-    c.fillText(fmt(q.a - S.vStart) + ' – ' + fmt(q.b - S.vStart), tx + 1, y + th + 21);
+    if (!card) tlThumb(c, slotThumb(q.page), tx, y, tw, th);
+    tlBlockText(c, tx + 1, y + th + cvNum('--gap-tight'), card ? 'Credits' : 'p. ' + pageNo(q.page), q.a, q.b);
     c.restore();
   });
 }
@@ -1030,31 +1063,26 @@ function drawBlocks(c) {
     if (x1 < -4 || x0 > vw + 4) continue;
     c.save();
     if (bp < 1) { const k = rvGrow(bp, clamp((a - S.vStart) / Math.max(1e-6, vEnd() - S.vStart), 0, 1)), e = 1 - Math.pow(1 - k, 3); c.globalAlpha = e; c.translate(0, (1 - e) * 8); }       // blocks rise as the sweep reaches them
-    roundRect(c, x0 + 1, trackY, Math.max(2, x1 - x0 - 2), trackH, 7); c.fillStyle = C.block; c.fill(); c.strokeStyle = S.spreads[i].credits ? C.cred : C.line; c.stroke(); c.clip();
+    tlBlock(c, x0, x1, trackY, trackH, S.spreads[i].credits ? C.cred : C.line);
     const sp = S.spreads[i], tx = Math.max(x0 + 7, 7);
     const labelX = tx + 1;                       // the text sits under the page pictures, at the block's left edge
     let col = 0;                                   // a page that is alone in its spread takes the front spot
     [0, 1].forEach(k => {
       const idx = sp[k]; if (idx < 0) return;
-      const x = tx + col++ * (tw + 2), y = trackY + TL_PAD, th_ = slotThumb(idx);
-      if (th_) c.drawImage(th_, x, y, tw, th); else { c.fillStyle = '#fff'; c.fillRect(x, y, tw, th); }
-      c.strokeStyle = 'rgba(0,0,0,.25)'; c.strokeRect(x + .5, y + .5, tw - 1, th - 1);
+      tlThumb(c, slotThumb(idx), tx + col++ * (tw + cvNum('--gap-sub')), trackY + TL_PAD, tw, th);
     });
     const sysTag = sysOn() && sp[1] >= 0 && (SYS.byPage.get(sysPage(sp[1])) || { systems: [] }).systems.length > 1 ? ' · sys. ' + (sysNo(sp[1]) + 1) : '';
     let lbl = sp.credits || (sp[0] === -1 && sp[1] === CARD) ? 'Credits' : (sp[0] >= 0 && sp[1] >= 0) ? 'pp. ' + pageNo(sp[0]) + '–' + pageNo(sp[1]) : 'p. ' + pageNo(sp[0] >= 0 ? sp[0] : sp[1]);
-    c.fillStyle = C.ink; c.font = '600 12px "Hanken Grotesk",system-ui,sans-serif'; c.textBaseline = 'top';
-    lbl += sysTag;
-    if (c.measureText(lbl).width > x1 - labelX - 8) lbl = lbl.replace('Pages ', 'pp. ').replace('Page ', 'p. ');       // a narrow block gets the short form
-    c.fillText(lbl, labelX, trackY + TL_PAD + th + 6);
-    c.fillStyle = C.muted; c.font = '11px "Hanken Grotesk",system-ui,sans-serif';
-    c.fillText(fmt(a - S.vStart) + ' – ' + fmt(b - S.vStart), labelX, trackY + TL_PAD + th + 21);
+    c.font = tlFont.label(); lbl += sysTag;
+    if (c.measureText(lbl).width > x1 - labelX - cvNum('--gap-head')) lbl = lbl.replace('Pages ', 'pp. ').replace('Page ', 'p. ');       // a narrow block gets the short form
+    tlBlockText(c, labelX, trackY + TL_PAD + th + cvNum('--gap-tight'), lbl, a, b);
     c.restore();
   }
 }
 /* a lane: white-ish with a faint tint and a hairline edge, so the PDF row and the audio row read as two separate rows */
 function drawLane(c, y, h) {
   const { C, vw } = TL;
-  roundRect(c, 0.5, y + 0.5, vw - 1, h - 1, 7);
+  roundRect(c, 0.5, y + 0.5, vw - 1, h - 1, cvNum('--r-sm'));
   if (!TL.glass) { c.fillStyle = C.panel2; c.fill(); }
   c.save(); c.globalAlpha = TL.glass ? 0.09 : 0.06; c.fillStyle = C.ink; c.fill(); c.restore();
   c.save(); c.globalAlpha = TL.glass ? 0.55 : 1; c.strokeStyle = C.line; c.lineWidth = 1; c.stroke(); c.restore();
@@ -1063,8 +1091,7 @@ function drawWave(c) {
   const { C, vw, waveY, waveH } = TL;
   drawLane(c, waveY, waveH);
   if (!S.audio) {
-    c.fillStyle = C.muted; c.font = '13px "Hanken Grotesk",system-ui,sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'center';
-    c.fillText('Add your audio to see its waveform here', vw / 2, waveY + waveH / 2); c.textAlign = 'left'; return;
+    tlEmpty(c, waveY, waveH, 'Add your audio to see its waveform here'); return;
   }
   const d = soundSet(), pk = aeShownPeaks(d), G = audioGain(), cap = limOn(d) ? Math.pow(10, (LIM_CEIL - LIM_GUARD) / 20) : 0, cy = waveY + waveH / 2, half = waveH / 2 - 3;          // the sound that comes out, at its real level against full scale (as the Audio Editor draws it)
   c.fillStyle = C.wave;
@@ -1097,7 +1124,7 @@ function hsStep(dt) {
 /* a selected turn gets a ring in the ink color, which reads on both themes, around its handle */
 function selRing(c, x, cy, w, h, on) {
   if (!on) return;
-  c.save(); c.strokeStyle = TL.C.ink; c.lineWidth = 2; c.globalAlpha = 1; roundRect(c, x - w / 2 - 3, cy - h / 2 - 3, w + 6, h + 6, 8); c.stroke(); c.restore();
+  c.save(); c.strokeStyle = TL.C.ink; c.lineWidth = 2; c.globalAlpha = 1; roundRect(c, x - w / 2 - 3, cy - h / 2 - 3, w + 6, h + 6, cvNum('--r-ctl')); c.stroke(); c.restore();
 }
 function drawHandles(c) {
   const { C, vw, trackY, trackH, waveY, waveH } = TL, D = flipDur(), off = refOffset(), selSet = new Set(turnSel());
@@ -1111,22 +1138,20 @@ function drawHandles(c) {
     const col = isCr ? C.cred : sysT ? C.turnSys : C.turn, soft = isCr ? C.credSoft : C.turnSoft;     // the credits marker has its own color; a system turn inside a page's block is the skinny handle in a quiet gray, so amber means a page turn only
     if (tick && !ph) {          // never nothing: a short mark in its own color where there is no room for the handle
       const [a0, a1] = spreadBounds(i), [b0, b1] = spreadBounds(i + 1);
-      if (Math.min(t2x(a1) - t2x(a0), t2x(b1) - t2x(b0)) >= 7) { c.fillStyle = col; roundRect(c, x - 1, trackY + trackH / 2 - 5, 2, 10, 1); c.fill(); }
+      if (Math.min(t2x(a1) - t2x(a0), t2x(b1) - t2x(b0)) >= 7) { c.fillStyle = col; roundRect(c, x - 1, trackY + trackH / 2 - 5, 2, 10, cvNum('--r-mark')); c.fill(); }
       continue;
     }
-    const grabbed = !!(TL.drag && TL.drag.kind === 'turn' && TL.drag.i === i), sc = hsGet('t' + i, grabbed ? 1.16 : TL.hover === i ? 1.07 : 1), pw_ = (sysT ? 3 : 13) * sc * (.6 + .4 * pop), ph_ = (sysT ? 14 : 28) * sc * (.6 + .4 * pop), rd = sysT ? 1.5 * sc : 6, cy = trackY + trackH / 2;
+    const grabbed = !!(TL.drag && TL.drag.kind === 'turn' && TL.drag.i === i), sc = hsGet('t' + i, grabbed ? 1.16 : TL.hover === i ? 1.07 : 1), pw_ = (sysT ? 3 : 13) * sc * (.6 + .4 * pop), ph_ = (sysT ? 14 : 28) * sc * (.6 + .4 * pop), cy = trackY + trackH / 2;
     if (ph) {                                   // not placed yet: dashed
       c.globalAlpha = .75 * pop; c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash([4, 3]);
       if (!sysT) { c.beginPath(); c.moveTo(x + .5, trackY - 3); c.lineTo(x + .5, waveY + waveH); c.stroke(); }
-      roundRect(c, x - pw_ / 2, cy - ph_ / 2, pw_, ph_, rd); c.fillStyle = C.bg; c.fill(); c.stroke();
+      roundRect(c, x - pw_ / 2, cy - ph_ / 2, pw_, ph_, pw_ / 2); c.fillStyle = C.bg; c.fill(); c.stroke();
       c.setLineDash([]); c.lineWidth = 1; c.globalAlpha = 1; selRing(c, x, cy, pw_, ph_, selSet.has(i)); continue;
     }
     if (D > 0 && !sysT) { c.fillStyle = soft; c.fillRect(bx0, trackY, Math.max(1, bx1 - bx0), trackH); c.fillRect(bx0, waveY, Math.max(1, bx1 - bx0), waveH); }          // a system turn has no transition band; a page turn and the credits marker keep theirs
     if (!sysT) { c.strokeStyle = col; c.globalAlpha = .55 * pop; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x + .5, trackY + trackH); c.lineTo(x + .5, waveY + waveH); c.stroke(); c.setLineDash([]); } c.globalAlpha = pop;
     c.fillStyle = col; if (!sysT) c.fillRect(x - 1, trackY - 3, 2, trackH + 6);
-    c.save(); if (sc > 1.02) { c.shadowColor = col; c.shadowBlur = (sc - 1) * 60; }
-    roundRect(c, x - pw_ / 2, cy - ph_ / 2, pw_, ph_, rd); c.fillStyle = col; c.fill(); c.restore();
-    if (!sysT) { c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 2 * sc, cy - 7 * sc); c.lineTo(x - 2 * sc, cy + 7 * sc); c.moveTo(x + 2 * sc, cy - 7 * sc); c.lineTo(x + 2 * sc, cy + 7 * sc); c.stroke(); c.lineWidth = 1; }       // the grip lines move with the handle
+    tlMark(c, x, cy, pw_, ph_, sc, col, sysT ? null : isCr ? C.gripCred : C.gripTurn);       // the grip lines move with the handle
     c.globalAlpha = 1; selRing(c, x, cy, pw_, ph_, selSet.has(i));
   }
 }
@@ -1143,9 +1168,7 @@ function drawCreditsEnd(c) {
   const grabbed = !!(TL.drag && TL.drag.kind === 'credEnd'), sc = hsGet('cr', grabbed ? 1.16 : TL.hoverCr ? 1.07 : 1), pw_ = 13 * sc, ph_ = 28 * sc, cy = trackY + trackH / 2;
   c.strokeStyle = C.cred; c.globalAlpha = .55; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xe + .5, trackY + trackH); c.lineTo(xe + .5, waveY + waveH); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
   c.fillStyle = C.cred; c.fillRect(xe - 1, trackY - 3, 2, trackH + 6);
-  c.save(); if (sc > 1.02) { c.shadowColor = C.cred; c.shadowBlur = (sc - 1) * 60; }
-  roundRect(c, xe - pw_ / 2, cy - ph_ / 2, pw_, ph_, 6); c.fill(); c.restore();
-  c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(xe - 2 * sc, cy - 7 * sc); c.lineTo(xe - 2 * sc, cy + 7 * sc); c.moveTo(xe + 2 * sc, cy - 7 * sc); c.lineTo(xe + 2 * sc, cy + 7 * sc); c.stroke(); c.lineWidth = 1;
+  tlMark(c, xe, cy, pw_, ph_, sc, C.cred, C.gripCred);
 }
 function drawTimelineStatic() {
   const c = TL.sctx; c.setTransform(TL.dpr, 0, 0, TL.dpr, 0, 0); c.clearRect(0, 0, TL.vw, TL.h);
@@ -1154,8 +1177,7 @@ function drawTimelineStatic() {
   if (S.spreads.length) { drawBlocks(c); drawCredits(c); }
   else {
     drawLane(c, TL.trackY, TL.trackH);
-    c.fillStyle = TL.C.muted; c.font = '13px "Hanken Grotesk",system-ui,sans-serif'; c.textBaseline = 'middle';
-    c.textAlign = 'center'; c.fillText('Add your PDF to see its layout here.', TL.vw / 2, TL.trackY + TL.trackH / 2); c.textAlign = 'left';
+    tlEmpty(c, TL.trackY, TL.trackH, 'Add your PDF to see its layout here.');
   }
   drawTrim(c);
   drawRuler(c);
@@ -1171,8 +1193,7 @@ function trimText(which) {
 }
 function drawTrim(c) {
   const { C, vw, rulerH, trackY, trackH } = TL, H = TL.h, xs = t2x(S.vStart), xe = t2x(vEnd());
-  const lightGlass = (() => { const m = /^#?([0-9a-f]{6})$/i.exec(String(C.ink).trim()); return !m || (parseInt(m[1].slice(0, 2), 16) * 0.3 + parseInt(m[1].slice(2, 4), 16) * 0.59 + parseInt(m[1].slice(4), 16) * 0.11) < 128; })();      // dark ink = light theme
-  c.save(); c.globalAlpha = TL.glass ? 1 : 0.62; c.fillStyle = TL.glass ? (lightGlass ? 'rgba(24,30,50,.10)' : 'rgba(0,0,0,.16)') : C.bg;
+  c.save(); c.globalAlpha = TL.glass ? 1 : 0.62; c.fillStyle = TL.glass ? C.shadeGlass : C.bg;
   if (xs > 0) c.fillRect(0, rulerH, Math.min(xs, vw), H - rulerH);
   if (xe < vw) c.fillRect(Math.max(xe, 0), rulerH, vw - Math.max(xe, 0), H - rulerH);
   c.restore();
@@ -1263,12 +1284,9 @@ function drawTrimHandles(c) {
   const active = TL.drag && TL.drag.kind === 'trim' ? TL.drag.which : TL.hoverTrim, moving = !!T && (Math.abs(T.vs) + Math.abs(T.ve) > 1e-4 || Math.abs(T.bo) > 0.01);
   [['start', xs, 1], ['end', xe, -1]].forEach(([which, x, dir]) => {
     if (x < -14 || x > vw + 14) return;
-    const hot = active === which, grabbed = !!(TL.drag && TL.drag.kind === 'trim' && TL.drag.which === which), sc = hsGet('trim-' + which, grabbed ? 1.12 : hot ? 1.05 : 1), tw = 8 * sc, th = 14 * sc, px = moving ? x : Math.round(x), bottom = TL.waveY + TL.waveH;
-    c.save(); c.fillStyle = C.accent; if (hot) { c.shadowColor = 'rgba(63,85,230,.45)'; c.shadowBlur = 8 * sc; }
-    c.fillRect(px - 1, 0, 2, bottom);          // the line runs from the ruler to the bottom of the track
-    roundRect(c, dir > 0 ? px + 2 : px - 2 - tw, (rulerH - th) / 2, tw, th, 3 * sc); c.fill();          // the grip tab sits in the ruler
-    if (dir > 0) { c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.fillText('0:00', px + tw + 6, rulerLabelY(c, rulerH)); }          // the 0:00 sits just after the grip tab, so the tab never covers it; it slides with the tab
-    c.restore();
+    const hot = active === which, grabbed = !!(TL.drag && TL.drag.kind === 'trim' && TL.drag.which === which), sc = hsGet('trim-' + which, grabbed ? 1.12 : hot ? 1.05 : 1), px = moving ? x : Math.round(x);
+    const tw = tlGrip(c, px, dir, sc, hot, TL.waveY + TL.waveH);          // the line runs from the ruler to the bottom of the track, and the grip tab sits in the ruler
+    if (dir > 0) { c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.fillText('0:00', px + tw + cvNum('--gap-tight'), rulerLabelY(c, rulerH)); }          // the 0:00 sits just after the grip tab, so the tab never covers it; it slides with the tab
   });
 }
 function drawTimeline() {
@@ -1297,25 +1315,16 @@ function drawTimeline() {
   let tipI = TL.drag && TL.drag.kind === 'turn' ? TL.drag.i : TL.hover;
   if (tipI >= 0 && S.turns[tipI] != null) {
     const x = t2x(shownTurn(tipI)), txt = (hasCreditsSpread() && tipI === S.turns.length - 1 ? 'Credits' : turnNoun() + ' ' + (tipI + 1)) + ' · ' + fmt(shownTurn(tipI) - S.vStart);
-    c.font = '600 12px "Hanken Grotesk",system-ui,sans-serif'; const w = c.measureText(txt).width + 16;
-    const bx = clamp(x - w / 2, 4, TL.vw - w - 4), by = TL.trackY - 26 < TL.rulerH ? TL.trackY + TL.trackH + 2 : TL.trackY - 26;
-    c.fillStyle = C.ink; roundRect(c, bx, by, w, 20, 6); c.fill();
-    c.fillStyle = C.bg; c.textBaseline = 'middle'; c.fillText(txt, bx + 8, by + 10.5);
+    tlTag(c, x, tlTagY(), txt);
   }
   if (TL.hoverCr || (TL.drag && TL.drag.kind === 'credEnd')) {
     const x = t2x(S.creditsEnd), txt = 'Credits end · ' + fmt(S.creditsEnd - S.vStart);
-    c.font = '600 12px "Hanken Grotesk",system-ui,sans-serif'; const w = c.measureText(txt).width + 16;
-    const bx = clamp(x - w / 2, 4, TL.vw - w - 4), by = TL.trackY - 26 < TL.rulerH ? TL.trackY + TL.trackH + 2 : TL.trackY - 26;
-    c.fillStyle = C.ink; roundRect(c, bx, by, w, 20, 6); c.fill();
-    c.fillStyle = C.bg; c.textBaseline = 'middle'; c.fillText(txt, bx + 8, by + 10.5);
+    tlTag(c, x, tlTagY(), txt);
   }
   const tw = TL.drag && TL.drag.kind === 'trim' ? TL.drag.which : TL.hoverTrim;
   if (tw) {
     const atHome = tw === 'start' ? S.vStart === 0 : S.vEndSet == null, x = t2x(tw === 'start' ? S.vStart : vEnd()), txt = trimText(tw) + (atHome ? '' : ' · Double-click to reset');
-    c.font = '600 12px "Hanken Grotesk",system-ui,sans-serif'; const w = c.measureText(txt).width + 16;
-    const bx = clamp(x - w / 2, 4, TL.vw - w - 4), by = TL.rulerH + 4;
-    c.fillStyle = C.ink; roundRect(c, bx, by, w, 20, 6); c.fill();
-    c.fillStyle = C.bg; c.textBaseline = 'middle'; c.fillText(txt, bx + 8, by + 10.5);
+    tlTag(c, x, tlTagY('ruler'), txt);
   }
   TL.overlayDirty = false;
 }

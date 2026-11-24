@@ -40,6 +40,10 @@
   --h-glass:26px; --hid-k:30px; --wipe-k:26px; --crop-grip:28px;   /* a button on a glass bar, the mark on a page left out, the handle on the before-and-after line, and a crop frame's grip */
   --r-paper:4px;   /* the corner of a page's picture and of the sheen over it */
   --paper:#fff; --on-dark:#fff;   /* a sheet of paper (a page's picture, a mark's edge) and text on a dark or accent fill: white in light and dark */
+  --font-ui:"Hanken Grotesk",system-ui,sans-serif;   /* the UI face, as the timeline and the Audio Editor's pictures draw it (cvFont) */
+  --paper-wait:#d9d6cf;   /* the dim paper of a page whose picture is not drawn yet (the timeline and the preview) */
+  --grip-on-turn:rgba(0,0,0,.35); --grip-on-cred:rgba(255,255,255,.85);   /* the two grip lines on a page-turn marker and on the credits marker */
+  --tl-shade-glass:rgba(24,30,50,.10);   /* the shade over the timeline outside the video, in full screen where the timeline is glass */
   --ctl-py:7px; --ctl-px:13px; --gap-room:20px; --gap-room-x:22px; --gap-hero:24px;   /* the shared rules' own sizes: a button's and a field's top and bottom padding, a button's side padding, a window's top and bottom padding and its side padding, and the big room round a start card or a window's empty state */
   --type-caption:12px; --type-heading:16px; --type-touch:16px;   /* a note's and a caption's size, a tool's heading, and the size a field has on a touch screen (a phone zooms in on anything smaller) */
   --tip-bridge:7px; --hs-indent:22px; --hs-dot:12px; --hs-arrow-x:5px; --brand-nudge-y:-.1px; --brand-nudge-x:1.33px;   /* a tip's bridge to its (i), the history list's left room, its dot, and its arrow's left edge, and the header logo's small optical shifts */
@@ -106,6 +110,7 @@
     --glass-bg:linear-gradient(180deg,rgba(40,46,66,.62),rgba(24,28,42,.56)); --glass-edge:rgba(255,255,255,.14);
     --glass-shadow:0 6px 18px -10px rgba(4,6,16,.38),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(255,255,255,.12);
     --glass-sheen-o:.25;
+    --tl-shade-glass:rgba(0,0,0,.16);
     --erase-x-shadow:var(--chip-shadow);
   }
 }
@@ -121,6 +126,7 @@
   --glass-bg:linear-gradient(180deg,rgba(40,46,66,.62),rgba(24,28,42,.56)); --glass-edge:rgba(255,255,255,.14);
   --glass-shadow:0 6px 18px -10px rgba(4,6,16,.38),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(255,255,255,.12);
   --glass-sheen-o:.25;
+  --tl-shade-glass:rgba(0,0,0,.16);
   --erase-x-shadow:var(--chip-shadow);
 }
 

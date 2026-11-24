@@ -37,9 +37,14 @@ function dbg(msg) {
 function refreshLog() { const t = document.getElementById('diagLog'); t.value = LOG.lines.join('\n'); t.scrollTop = t.scrollHeight; }
 window.addEventListener('error', e => dbg('PAGE ERROR: ' + (e.message || e) + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '')));
 window.addEventListener('unhandledrejection', e => dbg('UNHANDLED PROMISE ERROR: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+/* The page's tokens for what is drawn on a canvas (the timeline, the Audio Editor's pictures): a size or corner from :root as a number, and a font from the type scale in the UI face.
+   Sizes are the same in light and dark, so each is read once. A color comes from readColors instead, which reads it again when the theme changes. */
+const cvTok = {};
+const cvNum = n => n in cvTok ? cvTok[n] : (cvTok[n] = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0);
+const cvFamily = () => 'family' in cvTok ? cvTok.family : (cvTok.family = getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim());
+const cvFont = (k, w) => (w ? w + ' ' : '') + cvNum('--type-' + k) + 'px ' + cvFamily();
 /* the ruler's time labels, shared by the video timeline and the Audio Editor so they match: the type is the page's axis size, and the baseline puts the digits in the middle of the ruler band (its height less the 1px floor line) */
-let rulerFontCache = '';
-const rulerFont = () => rulerFontCache || (rulerFontCache = (getComputedStyle(document.documentElement).getPropertyValue('--type-axis').trim() || '10.5px') + ' "Hanken Grotesk",system-ui,sans-serif');
+const rulerFont = () => cvFont('axis');
 const rulerLabelY = (c, h) => (h - 1) / 2 + c.measureText('0').actualBoundingBoxAscent / 2;
 function fmt(t, dec = 1) {
   if (!isFinite(t) || t < 0) t = 0;

@@ -1576,7 +1576,7 @@ const eqPosToQ = v => Math.round(0.2 * Math.pow(50, 1 - v / 100) * 100) / 100;
 const eqOct = q => (2 / Math.LN2) * Math.asinh(1 / (2 * q));
 const eqFixedQ = t => t === 'highpass' || t === 'lowpass' || t === 'lowshelf' || t === 'highshelf';          // these have no adjustable width
 /* the type a graph draws its own text in, read from the same tokens as the page's (--type-axis, -note, -small, -body), so a graph's words are the size of the words around it */
-const aeFontSz = {}, aeFont = (k, w) => (w ? w + ' ' : '') + (aeFontSz[k] || (aeFontSz[k] = getComputedStyle(document.documentElement).getPropertyValue('--type-' + k).trim() || '12.5px')) + ' "Hanken Grotesk",system-ui,sans-serif';
+const aeFont = cvFont;          // the type scale in the UI face (core.js), shared with the timeline
 const EQ_PAD = 34, EQ_DB = 12;          // like most EQ windows, 12 dB up or down is plenty for a score video (and keeps a stray drag from going far)
 const eqFx = (f, W) => EQ_PAD + Math.log(f / 20) / Math.log(1000) * (W - 2 * EQ_PAD);
 const eqXf = (x, W) => clamp(20 * Math.pow(1000, (x - EQ_PAD) / (W - 2 * EQ_PAD)), 20, 20000);
