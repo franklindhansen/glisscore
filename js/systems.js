@@ -378,7 +378,7 @@ const sysToList = () => [...SYS.byPage.keys()].filter(i => S.pdf.slots[i]).sort(
   if (r.full) e.f = 1; if (r.held && r.held.length) e.h = r.held.map(box); if (r.heldTurns && r.heldTurns.length) e.ht = r.heldTurns.map(q => [Math.round(q.t * 10000) / 10000, q.ph ? 1 : 0]); if (!SYS.hand.has(i)) e.a = 1; e.g = r.geo || sysGeo(S.pdf.slots[i]);
   return e;
 });
-/* Erasures as saved: one long unbroken stroke is written as several shorter ones (each repeats the last point of the one before, so the line has no gap), so every saved stroke is within what sysErClean accepts. On screen and in History it stays one stroke. */
+/* Eraser strokes as saved: one long unbroken stroke is written as several shorter ones (each repeats the last point of the one before, so the line has no gap), so every saved stroke is within what sysErClean accepts. On screen and in History it stays one stroke. */
 const SYS_ER_PTS = 5000, SYS_ER_MAX = 5000;
 function sysErSave(er, q) {
   const out = [], step = 2 * (SYS_ER_PTS - 1);
@@ -388,7 +388,7 @@ function sysErSave(er, q) {
   }
   return out.slice(0, SYS_ER_MAX);
 }
-/* a box's saved erasures: [[radius, x0, y0, x1, y1, ...]] in page units, each point 0 to 1 across and down; null when none is usable */
+/* a box's saved eraser strokes: [[radius, x0, y0, x1, y1, ...]] in page units, each point 0 to 1 across and down; null when none is usable */
 function sysErClean(a) {
   if (!Array.isArray(a)) return null; const out = [];
   for (const t of a.slice(0, SYS_ER_MAX)) {
@@ -622,7 +622,7 @@ async function sysResetOne(idx, box) {
   base.forEach(sysErFit);
   rr.systems = base.sort((x, y) => x.top - y.top); rr.full = false; rr.held = []; rr.heldTurns = []; SYS.rev++; stageDirty = true; sysSettle(); return true;
 }
-/* ---------- erasures: strokes a person brushed over one system's sheet on the selector, drawn in the video only ---------- */
+/* ---------- eraser strokes: what a person brushed over one system's sheet on the selector, drawn in the video only ---------- */
 /* A stroke is { r, p }: a brush radius in page heights and a line of points (x across and y down as fractions of the page, flat). It belongs to the Selection it was brushed on (box.er, never shared with the next system's sheet), is kept with the page's hand marks, and goes with the Selection. Only points inside the Selection's cut are kept: when the stroke is drawn, and again whenever the cut changes (sysErFit), for good. One stroke is one History step. */
 function sysErase(idx, box, stroke) {
   const r0 = SYS.byPage.get(idx); if (!r0 || !r0.systems.includes(box) || !stroke || !stroke.p.length) return false;
@@ -669,10 +669,10 @@ function sysErFadeStep(r) {
   keys.forEach((hold, k) => { r.handSheet(k, hold); if (!hold && !r.tex.has(k) && !r.pending.has(k)) r.request(k); });          // when the fade ends the sharp sheet is asked for, and it takes over
   if (live.length) stageDirty = true;
 }
-/* the name of a History step that changed the systems: Erase or Remove erasure when only erasures changed */
+/* the name of a History step that changed the systems: Erase or Remove eraser stroke when only eraser strokes changed */
 function sysStepName(a, b) {
   const bare = m => JSON.stringify(m, (k, v) => k === 'er' ? undefined : v), has = m => m && m.systems.some(q => q.er && q.er.length), pages = [...new Set(Object.keys(a).concat(Object.keys(b)))];
-  const only = pages.every(i => a[i] && b[i] ? bare(a[i]) === bare(b[i]) : has(a[i] || b[i]));          // a page that had no hand marks yet is one that has erasures now
+  const only = pages.every(i => a[i] && b[i] ? bare(a[i]) === bare(b[i]) : has(a[i] || b[i]));          // a page that had no hand marks yet is one that has eraser strokes now
   if (!only || JSON.stringify(a) === JSON.stringify(b)) return 'Systems';
   const n = m => Object.values(m).reduce((u, r) => u + r.systems.reduce((v, q) => v + (q.er ? q.er.length : 0), 0), 0);
   return tx(n(b) < n(a) ? 'sys.erase.remove' : 'sys.erase.step');
@@ -687,7 +687,7 @@ function sysErSample(ent, cx, cy, rr) {
   const top = list.slice(0, Math.max(1, list.length >> 2)), mid = c => { const v = top.map(q => q[c]).sort((p, q) => p - q); return v[v.length >> 1]; };
   return [mid(0), mid(1), mid(2)];
 }
-/* Draws a box's erasures on its sheet (c): along each stroke, round dabs of the paper sampled beside each point, feathered at the rim, inside the cut so the paper around the system is never patched. (x, y, f.dw, f.dh): where the system lies on the sheet; (sx, sy, sw, sh): the part of the page drawing it was cut from. */
+/* Draws a box's eraser strokes on its sheet (c): along each stroke, round dabs of the paper sampled beside each point, feathered at the rim, inside the cut so the paper around the system is never patched. (x, y, f.dw, f.dh): where the system lies on the sheet; (sx, sy, sw, sh): the part of the page drawing it was cut from. */
 let SYS_ERT = null;          // the offscreen sheet a fading stroke is drawn on whole, then laid on at its opacity (so its overlapping dabs do not add up)
 function sysEraseDraw(c, ent, box, f, x, y, sx, sy, sw, sh, paper, fade) {
   let list = box.er || [];

@@ -129,7 +129,7 @@ const digital = async (paper) => {
     const er1 = await p.evaluate(() => { const b = SYS.byPage.get(0).systems[1], t = b.er[0], n = t.p.length >> 1; return { n, p: [t.p[2 * (n >> 1)], t.p[2 * (n >> 1) + 1]] }; });
     const hv = await scr(er1.p); await p.mouse.move(2, 2); await p.mouse.move(hv[0], hv[1], { steps: 4 }); await p.waitForTimeout(300);
     const chip = await p.evaluate(() => { const x = document.querySelector('#eraseX'), c = x.querySelector('.erase-x-chip'), r = x.getBoundingClientRect(), rc = c.getBoundingClientRect(), s = getComputedStyle(c); return { hidden: x.hidden, w: r.width, h: r.height, cw: rc.width, ch: rc.height, cx: rc.left + rc.width / 2, cy: rc.top + rc.height / 2, shadow: s.boxShadow, tip: x.title, aria: x.getAttribute('aria-label'), glass: s.backdropFilter || s.webkitBackdropFilter, ink: getComputedStyle(x).color, svgw: x.querySelector('svg').getBoundingClientRect().width }; });
-    ok('hovering a settled stroke with the eraser on shows the × (24px hit area, 16px chip, 8px mark) with its tooltip and aria label', !chip.hidden && Math.abs(chip.w - 24) < 0.6 && Math.abs(chip.cw - 16) < 0.6 && Math.abs(chip.svgw - 8) < 0.6 && chip.tip === 'Remove this erasure' && chip.aria === 'Remove erasure', JSON.stringify(chip));
+    ok('hovering a settled stroke with the eraser on shows the × (24px hit area, 16px chip, 8px mark) with its tooltip and aria label', !chip.hidden && Math.abs(chip.w - 24) < 0.6 && Math.abs(chip.cw - 16) < 0.6 && Math.abs(chip.svgw - 8) < 0.6 && chip.tip === 'Remove this eraser stroke' && chip.aria === 'Remove eraser stroke', JSON.stringify(chip));
     ok('the × is in the middle of its stroke, inside the system', Math.hypot(chip.cx - hv[0], chip.cy - hv[1]) < 14);
     ok('the chip is glass (blur, the glass edge in light), and the stroke brightens to --erase-edge', /blur/.test(chip.glass) && /inset/.test(chip.shadow) && await p.evaluate(() => ERASE.hot && ERASE.hot.stroke === SYS.byPage.get(0).systems[1].er[0]));
     await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(150); const dk = await p.evaluate(() => { const c = document.querySelector('#eraseX .erase-x-chip'), s = getComputedStyle(c); return { shadow: s.boxShadow, chip: getComputedStyle(document.documentElement).getPropertyValue('--chip-shadow').trim() }; });
@@ -139,7 +139,7 @@ const digital = async (paper) => {
     const h1 = await p.evaluate(() => S.history.length);
     await p.mouse.move(chip.cx, chip.cy); await p.waitForTimeout(150); ok('over the × the mark turns --danger', await p.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--danger)'; document.body.append(probe); const d = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(document.querySelector('#eraseX .erase-x-chip')).color === d; }));
     const rem = sample(900); await p.mouse.click(chip.cx, chip.cy); const remv = (await rem).map(q => q[1]).filter(v => v != null);
-    ok('clicking the × removes that stroke as one History step named Remove erasure', await p.evaluate(() => (SYS.byPage.get(0).systems[1].er || []).length === 0 && S.history.length) === h1 + 1 && await p.evaluate(() => mainStepLabel(S.history[S.history.length - 1], snap())) === 'Remove erasure');
+    ok('clicking the × removes that stroke as one History step named Remove eraser stroke', await p.evaluate(() => (SYS.byPage.get(0).systems[1].er || []).length === 0 && S.history.length) === h1 + 1 && await p.evaluate(() => mainStepLabel(S.history[S.history.length - 1], snap())) === 'Remove eraser stroke');
     ok('the removed patch fades out on the preview (the mark comes back over time)', remv.some(v => v > 30 && v < 245) || (remv.length > 2 && remv[0] >= 250), JSON.stringify(remv.filter((q, i) => i % 4 === 0)));
     await p.waitForTimeout(500); const st = await stats(key1); ok('and the sheet has its mark back', st.lo < 60, JSON.stringify(st));
     const undo = sample(900); await p.click('#bUndo'); const uv = (await undo).map(q => q[1]).filter(v => v != null); await p.waitForTimeout(500);
@@ -182,7 +182,7 @@ const digital = async (paper) => {
     await p.click('#bUndo'); await p.click('#bUndo'); await p.waitForTimeout(400); ok('Undo brings the dropped points back', await p.evaluate(() => SYS.byPage.get(0).systems[1].er[0].p.length) === 10);
     // moving still carries the strokes; deleting the system clears them
     await p.evaluate(async () => { const r = SYS.byPage.get(0), pp = sysPush(r.systems.slice(), 'move', 1, 0.004); await sysPlace(0, pp.boxes, pp.out); });
-    ok('moving the Selection keeps its erasure', await p.evaluate(() => (SYS.byPage.get(0).systems[1].er || []).length === 1));
+    ok('moving the Selection keeps its eraser stroke', await p.evaluate(() => (SYS.byPage.get(0).systems[1].er || []).length === 1));
     // the Selections are frozen while erasing: an edge drag, the Delete key, and a double-click change no system
     const bx = await bare(), ed = await scr([0.5, 0.4]), hz = await p.evaluate(() => S.history.length);
     await p.mouse.move(ed[0], ed[1]); await p.mouse.down(); await p.mouse.move(ed[0], ed[1] - 25, { steps: 5 }); await p.mouse.up(); await p.keyboard.press('Delete'); await p.mouse.dblclick(ed[0] + 10, ed[1] + 10); await p.waitForTimeout(300);
@@ -225,9 +225,9 @@ const digital = async (paper) => {
     ok('a project saved with strokes in the older shape (points past the cut) opens', await p.evaluate(() => { const l = sysToList(); l[0].s[1][5] = [[0.012, 0.5, 0.2, 0.5, 0.9]]; const c = sysListClean(l, 1); return !!c && c[0].s[1].er.length === 1 && c[0].s[1].er[0].p.length === 4; }));
     await p.evaluate(() => { splitSet(0.5); }); await p.waitForTimeout(400); await p.click('#spAgain'); await p.waitForTimeout(2500);
     ok('Detect again clears them', await p.evaluate(() => SYS.byPage.get(0).systems.every(s => !(s.er || []).length)));
-    // deleting a system takes its strokes; the export composes the erasure
+    // deleting a system takes its strokes; the export composes the eraser stroke
     await p.evaluate(() => { const b = SYS.byPage.get(0).systems[1]; b.er = [{ r: 0.012, p: [0.3, 0.45, 0.4, 0.45] }]; });
-    ok('deleting the Selection takes its erasures with it', await p.evaluate(() => { const r = SYS.byPage.get(0), b = r.systems[1]; sysRemove(0, b); return !SYS.byPage.get(0).systems.includes(b) && SYS.byPage.get(0).systems.every(s => !(s.er || []).length); }));
+    ok('deleting the Selection takes its eraser strokes with it', await p.evaluate(() => { const r = SYS.byPage.get(0), b = r.systems[1]; sysRemove(0, b); return !SYS.byPage.get(0).systems.includes(b) && SYS.byPage.get(0).systems.every(s => !(s.er || []).length); }));
     await p.click('#bUndo'); await p.waitForTimeout(500);
     // greyed with its reason on a Full page; a page with no systems
     await p.evaluate(() => sysSetFull(0, true)); await p.waitForTimeout(800);
