@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.46
+
+The message after opening audio no longer shows its length, and the timeline's markers and labels match the rest of the app more closely.
+
 ## 1.2.45
 
 The eraser's remove button and its History step now say "eraser stroke".
