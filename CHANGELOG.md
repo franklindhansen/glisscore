@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.45
+
+The eraser's remove button and its History step now say "eraser stroke".
+
 ## 1.2.44
 
 Play the video at a different speed from the floating controls. The sound keeps its pitch, and the export is unchanged.
