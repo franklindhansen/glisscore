@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.47
+
+Join several audio files into one recording, with edges that cut sound or add space to each part. Tags, toasts, and tooltips are shorter, and resetting a video marker glides as one motion.
+
 ## 1.2.46
 
 The message after opening audio no longer shows its length, and the timeline's markers and labels match the rest of the app more closely.
