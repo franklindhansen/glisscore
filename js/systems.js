@@ -99,19 +99,42 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
   if (!staves.length) return none;
   // 3. staves joined by a bar line are one system
   const pairs = [];
+  /* 3. Two neighboring staves are one system when the gap between them holds (a) a left system line: a column from one staff space left of the staves' start to one staff space inside it that is ink across 93% of the gap, or
+     (b) at least two bar lines inside the shared width, each ink across 93% of the gap's rows that are not text rows. A text row is a row of a stretch of ink 1 to 3 staff spaces tall that spreads across 30% of the shared width
+     (a line of lyrics, a line of dynamics); a bar line breaks there. Two staves more than 24 staff spaces apart never join. */
   const joined = (a, b) => {
     const x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), ya = Math.round(a.bot) + 1, yb = Math.round(b.top) - 1, n = yb - ya + 1, dd = Math.max(a.d, b.d);
     const rec = diag ? { gap: Math.round(n / dd * 100) / 100, best: 0, bestX: -1, rule: '' } : null; if (rec) pairs.push(rec);
     if (n < 2 || x1 - x0 < 20) { if (rec) rec.rule = 'split: no room between'; return false; }
-    const wide = n > 14 * dd; if (wide && !rec) return false;
-    let hit = false;
-    for (let x = x0; x < x1; x++) {
-      let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; }
-      if (c >= n * 0.93) { hit = true; if (!rec) return true; }
-      if (rec && c / n > rec.best) { rec.best = Math.round(c / n * 1000) / 1000; rec.bestX = x / w; }
+    if (n > 24 * dd) { if (rec) rec.rule = 'split: gap over 24 staff spaces'; return false; }
+    const xs = Math.max(X0 + 1, Math.round(Math.min(a.x0, b.x0) - dd)), xe = Math.min(X1 - 2, Math.round(Math.max(a.x0, b.x0) + dd)), xa = Math.max(X0 + 1, Math.round(x0)), xb = Math.min(X1 - 2, Math.round(x1) - 1);
+    const lo = Math.min(xs, xa), hi = Math.max(xe, xb), cov = new Int32Array(hi - lo + 1);
+    for (let x = lo; x <= hi; x++) { let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; } cov[x - lo] = c; }
+    let best = 0, bx = -1; for (let x = xa; x <= xb; x++) if (cov[x - lo] > best) { best = cov[x - lo]; bx = x; }
+    let sl = 0, sx = -1; for (let x = xs; x <= xe; x++) if (x >= lo && cov[x - lo] > sl) { sl = cov[x - lo]; sx = x; }
+    if (rec) { rec.best = Math.round(best / n * 1000) / 1000; rec.bestX = bx / w; rec.startBest = Math.round(sl / n * 1000) / 1000; rec.startX = sx / w; }
+    if (sl >= n * 0.93) { if (rec) rec.rule = 'joined: a left system line'; return true; }
+    // (b): the columns that are strokes (ink across 30% of the gap or more), then the rows that hold something else: text rows are the ones in a stretch 1 to 3 staff spaces tall that spreads across 30% of the width
+    const stroke = new Uint8Array(w + 2); for (let x = xa; x <= xb; x++) if (cov[x - lo] >= n * 0.3) for (let q = x - 2; q <= x + 2; q++) stroke[q] = 1;
+    const rowFirst = new Int32Array(n).fill(-1), rowLast = new Int32Array(n).fill(-1);
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) if (px[y * w + x] && !stroke[x]) { if (rowFirst[y - ya] < 0) rowFirst[y - ya] = x; rowLast[y - ya] = x; }
+    const isText = new Uint8Array(n);
+    for (let r = 0; r < n;) {
+      if (rowFirst[r] < 0) { r++; continue; }
+      let e = r, f = rowFirst[r], l = rowLast[r]; while (e + 1 < n && rowFirst[e + 1] >= 0) { e++; f = Math.min(f, rowFirst[e]); l = Math.max(l, rowLast[e]); }
+      const th = e - r + 1; if (th >= dd * 0.6 && th <= 3 * dd && l - f >= 0.3 * (x1 - x0)) for (let q = r; q <= e; q++) isText[q] = 1;
+      r = e + 1;
     }
-    if (rec) { let lb = 0, lx = -1; for (let x = Math.max(X0 + 1, Math.round(Math.min(a.x0, b.x0) - dd)); x < x0; x++) { let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; } if (c / n > lb) { lb = c / n; lx = x; } } rec.startBest = Math.round(lb * 1000) / 1000; rec.startX = lx / w; rec.rule = wide ? 'split: gap over 14 staff spaces (' + (hit ? 'a column would reach 93%' : 'no column reaches 93%') + ')' : hit ? 'joined: a column inside the shared width' : 'split: no column inside the shared width reaches 93%'; }
-    return hit && !wide;
+    let nt = 0; for (let q = 0; q < n; q++) if (!isText[q]) nt++;
+    let bars = 0, inBar = false;
+    if (nt >= Math.max(2, n * 0.3)) {
+      for (let x = xa; x <= xb; x++) {
+        let c = 0; for (let y = ya; y <= yb; y++) { if (isText[y - ya]) continue; const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; }
+        const on = c >= nt * 0.93; if (on && !inBar) bars++; inBar = on;
+      }
+    }
+    if (rec) { rec.textRows = n - nt; rec.bars = bars; rec.rule = bars >= 2 ? 'joined: bar lines through the non-text rows' : 'split: no left system line, and ' + bars + ' bar line(s) through the non-text rows'; }
+    return bars >= 2;
   };
   const groups = [[staves[0]]];
   for (let k = 1; k < staves.length; k++) { if (joined(staves[k - 1], staves[k])) groups[groups.length - 1].push(staves[k]); else groups.push([staves[k]]); }
@@ -154,32 +177,52 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
   };
   // 4. how far each system reaches
   const blank = Math.max(2, W * 0.006);
-  const valley = (a, b, d) => {                       // the middle of the emptiest stretch between two systems
-    const lo = Math.ceil(a + d), hi = Math.floor(b - d);
-    if (hi <= lo) return Math.round((a + b) / 2);
-    let best = -1, bs = 0, s = -1;
-    for (let y = lo; y <= hi + 1; y++) {
-      if (y <= hi && rc[y] <= blank) { if (s < 0) s = y; }
-      else if (s >= 0) { if (y - s > bs) { bs = y - s; best = Math.round((s + y - 1) / 2); } s = -1; }
-    }
-    if (best >= 0) return best;
-    let m = lo; for (let y = lo; y <= hi; y++) if (rc[y] < rc[m]) m = y; return m;
+  const valley = (a, b, d) => {                       // where the ink between two systems goes from one to the other: halfway between their staves, moved to the nearest blank row within a staff space so no line of text is cut
+    const m = Math.round((a + b) / 2);
+    if (rc[m] <= blank) return m;
+    const r = Math.round(d);
+    for (let k = 1; k <= r; k++) { if (rc[m - k] <= blank) return m - k; if (rc[m + k] <= blank) return m + k; }
+    return m;
   };
   const sys = groups.map(g => ({ top: g[0].top, bot: g[g.length - 1].bot, d: g.reduce((t, q) => t + q.d, 0) / g.length }));
   const out = [], reachD = [];
+  /* A system reaches up and down over what belongs to it, stopping at the valley to its neighbor:
+     ink within four staff spaces of its top or bottom staff line and inside its staves' width (tempo and expression text, rehearsal marks, measure numbers, dynamics), then on across blanks shorter than two and a half staff spaces
+     (lyric lines, tuplet brackets and slur tops held by stems), to twelve staff spaces at most. The top and bottom thirtieth of the page (a page number, a title, a header, a footer) is reached into only by ink held to the staves with blanks under half a staff space (a stem, a ledger line), unless the staves themselves are there. */
+  const band0 = Math.round(0.03 * h), band1 = Math.round(0.97 * h);
   sys.forEach((s, k) => {
-    const d = s.d, reach = Math.round(6 * d), need = Math.max(3, Math.round(2.2 * d)), pad = Math.round(0.4 * d);
-    const limUp = Math.max(k ? valley(sys[k - 1].bot, s.top, d) : Y0, Math.round(s.top - reach)), limDn = Math.min(k < sys.length - 1 ? valley(s.bot, sys[k + 1].top, d) : Y1 - 1, Math.round(s.bot + reach));
-    let up = Math.round(s.top), run = 0, stopUp = 'reach limit', stopDn = 'reach limit';
-    for (let y = Math.round(s.top) - 1; y >= limUp; y--) { if (rc[y] > blank) { up = y; run = 0; } else if (++run >= need) { stopUp = 'blank rows'; break; } }
-    if (stopUp === 'reach limit' && k && limUp === valley(sys[k - 1].bot, s.top, d) && limUp >= Math.round(s.top - reach)) stopUp = 'valley';
-    let dn = Math.round(s.bot); run = 0;
-    for (let y = Math.round(s.bot) + 1; y <= limDn; y++) { if (rc[y] > blank) { dn = y; run = 0; } else if (++run >= need) { stopDn = 'blank rows'; break; } }
-    if (stopDn === 'reach limit' && k < sys.length - 1 && limDn === valley(s.bot, sys[k + 1].top, d) && limDn <= Math.round(s.bot + reach)) stopDn = 'valley';
+    const d = s.d, reach = Math.round(12 * d), near = Math.round(4 * d), need = Math.max(3, Math.round(1.6 * d)), pad = Math.ceil(Math.max(1.5, 0.2 * d)), g = groups[k];
+    const sx0 = Math.max(0, Math.round(Math.min(...g.map(q => q.x0)) - 4 * d)), sx1 = Math.min(w, Math.round(Math.max(...g.map(q => q.x1))) + Math.ceil(0.3 * d)), cnt = y => { let c = 0; for (let x = sx0, i = y * w + sx0; x < sx1; x++, i++) c += px[i]; return c; };
+    const vUp = k ? valley(sys[k - 1].bot, s.top, d) : 0, vDn = k < sys.length - 1 ? valley(s.bot, sys[k + 1].top, d) : h - 1, wallUp = s.top > band0 ? band0 : 0, wallDn = s.bot < band1 ? band1 : h;
+    const limUp = Math.max(vUp, Math.round(s.top - reach)), limDn = Math.min(vDn, Math.round(s.bot + reach)), tight = Math.max(2, Math.round(0.5 * d));
+    const t0 = Math.round(s.top), b0 = Math.round(s.bot), lineW = 0.7 * Math.max(...g.map(q => q.x1 - q.x0));          // a row of long runs that wide is another staff's line
+    let up = t0, run = 0, stopUp = 'twelve staff spaces';
+    let yu = t0 - 1; while (yu >= limUp && (lr[yu] >= lineW || cnt(yu) >= 0.5 * (sx1 - sx0))) yu--;          // (the staff line's own thickness)
+    yu = Math.min(yu, t0 - Math.ceil(0.3 * d));
+    for (let y = yu; y >= limUp; y--) { if ((lr[y] >= lineW || cnt(y) >= 0.5 * (sx1 - sx0)) && up - y > 1.3 * d) { stopUp = 'a staff line'; break; } else if (cnt(y) >= 2) { up = y; run = 0; } else if ((++run >= need && t0 - y > near) || (y < wallUp && run >= tight)) { stopUp = y < wallUp && !(run >= need) ? 'margin band' : 'blank rows'; break; } }
+    if (stopUp === 'twelve staff spaces' && limUp === vUp && k) stopUp = 'valley'; 
+    let dn = b0, stopDn = 'twelve staff spaces'; run = 0;
+    let yd = b0 + 1; while (yd <= limDn && (lr[yd] >= lineW || cnt(yd) >= 0.5 * (sx1 - sx0))) yd++;
+    yd = Math.max(yd, b0 + Math.ceil(0.3 * d));
+    for (let y = yd; y <= limDn; y++) { if ((lr[y] >= lineW || cnt(y) >= 0.5 * (sx1 - sx0)) && y - dn > 1.3 * d) { stopDn = 'a staff line'; break; } else if (cnt(y) >= 2) { dn = y; run = 0; } else if ((++run >= need && y - b0 > near) || (y > wallDn && run >= tight)) { stopDn = y > wallDn && !(run >= need) ? 'margin band' : 'blank rows'; break; } }
+    if (stopDn === 'twelve staff spaces' && limDn === vDn && k < sys.length - 1) stopDn = 'valley'; 
+    // a last line of ink thinner than 0.6 staff space and apart from the rest (a footer's small print) is not music's text
+    const minH = Math.ceil(0.6 * d), merge = Math.max(2, Math.ceil(0.25 * d)), trim = (e, dir, start) => {
+      for (let guard = 0; guard < 8; guard++) {
+        let s0 = e, y = e - dir; while (Math.abs(y - start) > 1 && Math.abs(e - y) < 3 * d) { let found = false; for (let q = 0; q < merge; q++) if (cnt(y - dir * q) >= 2) { found = true; y -= dir * q; break; } if (!found) break; s0 = y; y -= dir; }
+        let nx = s0 - dir * 1, gap = 0; while (Math.abs(nx - start) > Math.ceil(0.3 * d) && cnt(nx) < 2) { nx -= dir; gap++; }
+        if (Math.abs(e - s0) + 1 < minH && gap >= tight && Math.abs(nx - start) > Math.ceil(0.3 * d)) e = nx; else break;
+      }
+      return e;
+    };
+    up = trim(up, -1, t0); dn = trim(dn, 1, b0);
+    for (let k2 = 0; k2 < 3 && up - 1 >= limUp && cnt(up - 1) >= 1; k2++) up--;          // the last rows of a stroke that runs past the staff (a bar line) are thin
+    for (let k2 = 0; k2 < 3 && dn + 1 <= limDn && cnt(dn + 1) >= 1; k2++) dn++;
     if (diag) reachD.push({ limUp: limUp / h, limDn: (limDn + 1) / h, stopUp, stopDn });
-    const top = Math.max(limUp, up - pad), bot = Math.min(limDn, dn + pad);
+    s.pad = pad;
+    const top = Math.max(k ? vUp : 0, up - pad), bot = Math.min(k < sys.length - 1 ? vDn : h - 1, dn + pad);          // the padding is held to the page and to the valley
     // 5. its left and right edges: the staves' own line ends, reaching out only over ink attached to them (see reachOf)
-    const g = groups[k]; reachOf(g); let left = Infinity, right = -Infinity;
+    reachOf(g); let left = Infinity, right = -Infinity;
     for (const q of g) { left = Math.min(left, q.e0); right = Math.max(right, q.e1); }
     out.push({ top: top / h, bottom: (bot + 1) / h, left: left / w, right: (right + 1) / w });
   });
@@ -192,6 +235,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
       if (Math.abs(o.right * w - mr) > 3 * d && Math.abs(sr - mr) <= 3 * d) { o.right = sr / w; g.forEach(q => { q.e1 = Math.round(q.x1) - 1; }); }
     });
   }
+  out.forEach((o, k) => { const pd = sys[k].pad / w; o.left = Math.max(0, o.left - pd); o.right = Math.min(1, o.right + pd); });          // the left and right edges sit out from the ink as the top and bottom do
   const stv = []; groups.forEach((g, k) => g.forEach(q => stv.push({ k, top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, e0: q.e0 / w, e1: (q.e1 + 1) / w })));          // the staves of the systems kept, in the same frame as the systems (k: which system)
   const res = { systems: out, staves: staves.length, d: sys.reduce((t, q) => t + q.d, 0) / sys.length, stv };
   if (diag) res.diag = { staves: staves.map(q => ({ top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, d: q.d })), pairs, systems: reachD };

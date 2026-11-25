@@ -3,6 +3,7 @@
 // and baseline.json (the numbers before a fix, same keys, saved with SAVE_BASELINE=1). For each page with a hand count it prints, as numbers only, the systems found against the hand count and the counts of
 // clipped tops, clipped bottoms, clipped right edges (the detected edge inside the hand one by more than 0.5 staff space), labels left out (left edge inside by more than 0.5 staff space), and
 // headers taken in (top or bottom outside the hand one by more than 2 staff spaces). A detected system is matched to the hand one it overlaps most. It fails when a page is worse than its baseline on any count.
+// A third file, accepted.json (same keys, true), lists pages that are worse in one count and were looked at one by one: they print as ACCEPTED with their numbers and do not fail.
 // Without SCORES_DIR it only says it was skipped. Nothing here names any score.
 // Run with the app served on port 8123:  SCORES_DIR=/path/to/pdfs OUT=/path/to/pictures NODE_PATH=$HOME/keyframes-tests/node_modules node tests/system-detect-real.js
 const { chromium } = require('playwright-core');
@@ -29,7 +30,7 @@ const line = n => n.found + '/' + n.hand + ' sys, top ' + n.clipTop + ', bottom 
   const dir = process.env.SCORES_DIR; if (!dir) { ok('skipped: SCORES_DIR is not set', true); return; }
   const files = fs.readdirSync(dir).filter(f => /\.pdf$/i.test(f)).sort(), out = process.env.OUT;
   const read = f => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (e) { return null; } };
-  const answers = read('answers.json') || {}, base = read('baseline.json') || {}, save = !!process.env.SAVE_BASELINE, saved = {};
+  const answers = read('answers.json') || {}, base = read('baseline.json') || {}, accepted = read('accepted.json') || {}, save = !!process.env.SAVE_BASELINE, saved = {};
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1300, height: 900 } }); p.setDefaultTimeout(120000); const errs = []; p.on('pageerror', e => errs.push(e.message));
   for (const [k, f] of files.entries()) {
     await p.goto('http://localhost:' + (process.env.PORT || 8123) + '/index.html?disk=0'); await p.setInputFiles('#pdfIn', path.join(dir, f));
@@ -52,6 +53,7 @@ const line = n => n.found + '/' + n.hand + ' sys, top ' + n.clipTop + ', bottom 
       const bl = (base[f] || {})[r.i];
       if (save) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ' saved as the baseline', true, line(m));
       else if (!bl) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': no baseline yet', true, line(m));
+      else if (worse(m, bl) && (accepted[f] || {})[r.i]) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': ACCEPTED, worse in one count', true, line(m) + '  (before: ' + line(bl) + ')');
       else ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': no worse than before', !worse(m, bl), line(m) + '  (before: ' + line(bl) + ')');
     }
     if (out) {

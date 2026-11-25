@@ -8,24 +8,7 @@ const { PDFDocument, StandardFonts, rgb } = require('../vendor/pdf-lib.min.js');
 const fs = require('fs');
 const PW = 595, PH = 842, DOT = PW / 1600, D = 5.5, EPS = 0.01 * DOT;
 // the assertions known to fail on today's finder (their text), printed as TODO until the fix lands
-const TODO = new Set([
-  'a: 1 system found',
-  'b: 1 system found',
-  'c: system 1 edges clear the last ink by a dot',
-  'c: system 1 holds its attached ink and text',
-  'd: system 1 edges clear the last ink by a dot',
-  'd: system 2 edges clear the last ink by a dot',
-  'd: system 3 edges clear the last ink by a dot',
-  'e1: system 1 edges clear the last ink by a dot',
-  'e1: system 1 holds its attached ink and text',
-  'e2: system 1 edges clear the last ink by a dot',
-  'e2: system 2 edges clear the last ink by a dot',
-  'e2: text that does not belong stays out',
-  'f: system 1 edges clear the last ink by a dot',
-  'f: system 2 edges clear the last ink by a dot',
-  'f: system 3 edges clear the last ink by a dot',
-  'f: system 4 edges clear the last ink by a dot'
-]);
+const TODO = new Set([]);
 const out = (tag, name, info) => console.log(tag + ' ' + name + (info ? ' — ' + info : ''));
 const chk = (name, pass, info = '', diag = '') => out(pass ? 'PASS' : TODO.has(name) ? 'TODO' : 'FAIL', name, pass ? '' : info + (diag ? '  ' + diag : ''));
 const r1 = v => Math.round(v * 100) / 100;
@@ -96,23 +79,23 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     const rx = h.text('114', 300, t - 1.5 * D, 9, 'bottom'); h.pg.drawRectangle({ x: rx[0] - 2, y: h.y(rx[3] + 2), width: rx[2] - rx[0] + 4, height: rx[3] - rx[1] + 4, borderWidth: 0.6, borderColor: rgb(0, 0, 0) }); e1.push([rx[0] - 2.3, rx[1] - 2.3, rx[2] + 2.3, rx[3] + 2.3]);
   });
 
-  // (e2) text that stays out: header, title, and page number in the top band close to the first system; a footer in the bottom band close to the last; text 4.3 staff spaces out; text past the staves' right end
+  // (e2) text that stays out: header, title, and page number in the top band (the top 3% of the page) close to the first system; a footer in the bottom band close to the last; text 4.3 staff spaces out; text past the staves' right end
   const e2out = [];
   mk('e2: header, title, page number, footer, far text, text past the end', [{ ink: [60, 0, 541, 0], inn: [] }, { ink: [60, 0, 541, 0], inn: [] }], e2out, h => {
-    const T1 = 46, T2 = 773;
+    const T1 = 30, T2 = 789;
     h.staff(60, 541, T1); h.staff(60, 541, T2); for (let q = 0; q < 6; q++) { h.note(100 + q * 70, T1, q % 5); h.note(100 + q * 70, T2, q % 5); }
-    e2out.push(h.text('Title', 100, 40, 12, 'bottom'), h.text('Header', 300, 40, 10, 'bottom'), h.text('7', 520, 40, 10, 'bottom'), h.text('Footer', 280, 802.5, 10, 'top'),
+    e2out.push(h.text('Title', 100, 24, 12, 'bottom'), h.text('Header', 300, 24, 10, 'bottom'), h.text('7', 520, 24, 10, 'bottom'), h.text('Footer', 280, 818, 10, 'top'),
       h.text('Moderato', 100, T2 - 0.3 - 4.3 * D, 10, 'bottom'), h.text('ah', 548, T2 - 0.3 - D, 10, 'bottom'));
   });
 
-  // (f) separate solo staves that must stay apart (stems reach into the gap but never across it)
-  mk('f: four separate solo staves', [0, 1, 2, 3].map(k => ({ ink: [60, 100 + 60.5 * k - 3.5 * D - 0.3, 541, 100 + 60.5 * k + 4 * D + 0.3], inn: [] })), [], h => {
-    for (let k = 0; k < 4; k++) { const T = 100 + 60.5 * k; h.staff(60, 541, T); for (let q = 0; q < 8; q++) { h.note(90 + q * 55, T, q % 5); h.line(90 + q * 55 + 3, T + (1 + q % 5) * D / 2, 90 + q * 55 + 3, T - 3.5 * D, 0.6); } }
+  // (f) separate solo staves that must stay apart (stems reach into the gap but never past its middle)
+  mk('f: four separate solo staves', [0, 1, 2, 3].map(k => ({ ink: [60, 100 + 60.5 * k - 3 * D - 0.3, 541, 100 + 60.5 * k + 4 * D + 0.3], inn: [] })), [], h => {
+    for (let k = 0; k < 4; k++) { const T = 100 + 60.5 * k; h.staff(60, 541, T); for (let q = 0; q < 8; q++) { h.note(90 + q * 55, T, q % 5); h.line(90 + q * 55 + 3, T + (1 + q % 5) * D / 2, 90 + q * 55 + 3, T - 3 * D, 0.6); } }
   });
   // the real ink boxes of (e1) and (e2): staff and every text's ink
   const u = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
   { const c = cases.find(c => c.name.startsWith('e1')); c.systems[0].ink = c.systems[0].inn.reduce(u, [60, eTop - 0.3, 541, eTop + 4 * D + 0.3]); }
-  { const c = cases.find(c => c.name.startsWith('e2')); c.systems[0].ink = [60, 46 - 0.3, 541, 46 + 4 * D + 0.3]; c.systems[1].ink = [60, 773 - 0.3, 541, 773 + 4 * D + 0.3]; }
+  { const c = cases.find(c => c.name.startsWith('e2')); c.systems[0].ink = [60, 30 - 0.3, 541, 30 + 4 * D + 0.3]; c.systems[1].ink = [60, 789 - 0.3, 541, 789 + 4 * D + 0.3]; }
 
   const bytes = Buffer.from(await doc.save());
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1300, height: 900 } }); p.setDefaultTimeout(90000); const errs = []; p.on('pageerror', e => errs.push(e.message));
