@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.48
+
+Sound, picture, and page turns now stay in step through every part change, edges and trims stay with their music, and the timeline fits small screens.
+
 ## 1.2.47
 
 Join several audio files into one recording, with edges that cut sound or add space to each part. Tags, toasts, and tooltips are shorter, and resetting a video marker glides as one motion.
