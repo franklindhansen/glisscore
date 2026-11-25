@@ -6,14 +6,14 @@ const SYS_W = 1600;          // the width a page is drawn at for this: staff lin
 
 /* The whole measurement, with no outside names, so the same text can run in a worker.
    ink: 1 where the page is dark (w by h); deg: the page's tilt, taken out for the measuring only (the page itself is never changed);
-   reg: [x0, y0, x1, y1], the music's box in dots; diag: when set, the result also carries `diag` (why staves joined or split, and what stopped each system's reach; only checks ask). Returns the systems top to bottom as fractions of the page.
+   reg: [x0, y0, x1, y1], the music's box in dots; labels: look for each system's instrument names and take them into its left edge; diag: when set, the result also carries `diag` (why staves joined or split, and what stopped each system's reach; only checks ask). Returns the systems top to bottom as fractions of the page.
    1. Staff lines are the long horizontal runs of ink, grouped by row into lines.
    2. Five lines evenly spaced are a staff (one line missing in a dropout is filled in).
    3. Staves joined by an unbroken vertical stroke (a bar line) belong to one system.
    4. A system reaches up and down to the music attached to it, and stops at the blank space between it and its neighbor.
    5. Its left and right edges are its staves' line ends, reaching out only over ink attached to them (a brace, a bracket, a bar line), so a name, a page number, a margin note, or a scan shadow never moves them;
       an edge far from the page's other systems, with plain staff ends that are not, goes back to the staff ends. */
-function sysDetectCore(ink, w, h, deg, reg, diag) {
+function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
   const X0 = Math.max(0, Math.floor(reg[0])), Y0 = Math.max(0, Math.floor(reg[1])), X1 = Math.min(w, Math.ceil(reg[2])), Y1 = Math.min(h, Math.ceil(reg[3])), W = X1 - X0;
   const none = { systems: [], staves: 0, d: 0 };
   if (W < 40 || Y1 - Y0 < 40) return none;
@@ -175,6 +175,31 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
       });
     }
   };
+  /* Label ink: with names on, a staff's left edge reaches further left over text-sized ink (a piece of ink 0.7 to 3.2 staff spaces tall, letters of a word joined) that sits in the staff's own rows (halfway to the staff above through halfway to the staff below),
+     chained leftward from the edge found so far across blanks of at most four staff spaces, no further left than 25 staff spaces from the staff's start and no further than a tenth of the page's width beyond the music's box. So a page number or a note in the margin, set apart, is not taken. */
+  const lblSys = [];
+  const labelOf = (g, k) => {
+    const d = g.reduce((t, q) => t + q.d, 0) / g.length; let any = false;
+    g.forEach((q, i) => {
+      const r0 = Math.max(0, i ? Math.round((g[i - 1].bot + q.top) / 2) : Math.round(q.top - 1.5 * d)), r1 = Math.min(h - 1, i < g.length - 1 ? Math.round((q.bot + g[i + 1].top) / 2) : Math.round(q.bot + 1.5 * d));
+      const lo = Math.max(0, X0 - Math.round(0.1 * w), Math.round(q.x0 - 25 * d)), xs = q.e0 - 1;          // (the music's box leaves out small ink near the page's side, and names are small: a tenth of the width is looked at beyond it) if (xs - lo < 3 || r1 <= r0) return;
+      const ww = xs - lo + 1, hh = r1 - r0 + 1, m = new Uint8Array(ww * hh), fill = Math.max(2, Math.round(0.6 * d));
+      for (let y = 0; y < hh; y++) { let last = -1000; for (let x = 0; x < ww; x++) if (px[(r0 + y) * w + lo + x]) { if (x - last - 1 <= fill && last >= 0) for (let q2 = last + 1; q2 < x; q2++) m[y * ww + q2] = 1; m[y * ww + x] = 1; last = x; } }
+      const lab = new Int32Array(ww * hh), comps = [];
+      for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) {
+        if (lab[y * ww + x] || !m[y * ww + x]) continue;
+        const id = comps.length + 1, c = { x0: x, x1: x, y0: y, y1: y }; comps.push(c); const st = [y * ww + x]; lab[st[0]] = id;
+        while (st.length) {
+          const i2 = st.pop(), cy = (i2 / ww) | 0, cx = i2 - cy * ww; if (cx < c.x0) c.x0 = cx; if (cx > c.x1) c.x1 = cx; if (cy < c.y0) c.y0 = cy; if (cy > c.y1) c.y1 = cy;
+          for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const ny = cy + oy, nx = cx + ox; if (ny < 0 || nx < 0 || ny >= hh || nx >= ww) continue; const j = ny * ww + nx; if (!lab[j] && m[j]) { lab[j] = id; st.push(j); } }
+        }
+      }
+      const text = comps.filter(c => { const th = c.y1 - c.y0 + 1; return th >= 0.7 * d && th <= 3.2 * d; }).sort((a1, b1) => b1.x1 - a1.x1); let cur = ww;
+      for (const c of text) if (cur - c.x1 - 1 <= 4 * d) cur = Math.min(cur, c.x0);
+      if (cur < ww) { q.e0 = Math.min(q.e0, lo + cur); q.lbl = true; any = true; }
+    });
+    lblSys[k] = any;
+  };
   // 4. how far each system reaches
   const blank = Math.max(2, W * 0.006);
   const valley = (a, b, d) => {                       // where the ink between two systems goes from one to the other: halfway between their staves, moved to the nearest blank row within a staff space so no line of text is cut
@@ -222,16 +247,21 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
     s.pad = pad;
     const top = Math.max(k ? vUp : 0, up - pad), bot = Math.min(k < sys.length - 1 ? vDn : h - 1, dn + pad);          // the padding is held to the page and to the valley
     // 5. its left and right edges: the staves' own line ends, reaching out only over ink attached to them (see reachOf)
-    reachOf(g); let left = Infinity, right = -Infinity;
+    reachOf(g); if (labels) labelOf(g, k);
+    let left = Infinity, right = -Infinity;
     for (const q of g) { left = Math.min(left, q.e0); right = Math.max(right, q.e1); }
     out.push({ top: top / h, bottom: (bot + 1) / h, left: left / w, right: (right + 1) / w });
   });
+  if (labels && lblSys.some(Boolean)) {          // a system with no names of its own lines up with the leftmost labeled one on its page
+    const lm = Math.min(...out.filter((o, k) => lblSys[k]).map(o => o.left * w));
+    out.forEach((o, k) => { if (!lblSys[k] && lm < o.left * w) { o.left = lm / w; groups[k].forEach(q => { q.e0 = Math.min(q.e0, Math.round(lm)); }); lblSys[k] = true; } });
+  }
   // an edge far from the page's other systems, with plain staff ends that are not far from them, was pulled out by something that is not the system's own: it goes back to the staff ends
   if (out.length > 2) {
     const med = a => { const q = a.slice().sort((x, y) => x - y); return q[(q.length - 1) >> 1]; }, ml = med(out.map(o => o.left * w)), mr = med(out.map(o => o.right * w));
     out.forEach((o, k) => {
       const g = groups[k], d = sys[k].d, sl = Math.min(...g.map(q => Math.round(q.x0))), sr = Math.max(...g.map(q => Math.round(q.x1)));
-      if (Math.abs(o.left * w - ml) > 3 * d && Math.abs(sl - ml) <= 3 * d) { o.left = sl / w; g.forEach(q => { q.e0 = Math.round(q.x0); }); }
+      if (!lblSys[k] && Math.abs(o.left * w - ml) > 3 * d && Math.abs(sl - ml) <= 3 * d) { o.left = sl / w; g.forEach(q => { q.e0 = Math.round(q.x0); }); }
       if (Math.abs(o.right * w - mr) > 3 * d && Math.abs(sr - mr) <= 3 * d) { o.right = sr / w; g.forEach(q => { q.e1 = Math.round(q.x1) - 1; }); }
     });
   }
@@ -244,7 +274,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag) {
 
 /* The whole measuring of one page, for a worker (it runs there with no outside names; the page's own thread draws the page and reads its pixels, nothing more).
    rgba: the page's pixels; k: how dark a dot must be, against the paper, to count as ink. The grey, the paper, the threshold, the music's box, the tilt, and the finder are the same steps the page's own thread took before. */
-function sysMeasure(rgba, w, h, k, diag) {
+function sysMeasure(rgba, w, h, k, diag, labels) {
   const px = new Uint8ClampedArray(rgba), g = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
   const hist = new Uint32Array(256); for (let i = 0; i < g.length; i++) hist[g[i]]++;
@@ -252,7 +282,7 @@ function sysMeasure(rgba, w, h, k, diag) {
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
   const sc = { w, h, ink, n }, reg = peInkBox(sc, 0);
   if (!reg) return { systems: [], staves: 0, d: 0, tilt: 0, bare: true };
-  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, tilt, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag);
+  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, tilt, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
   m.tilt = tilt; return m;
 }
 
@@ -394,20 +424,20 @@ const SYS = {
   lanes() { return clamp(Math.round((navigator.hardwareConcurrency || 2) / 3), 1, 3); },
   worker(k) {
     if (this.ws[k]) return this.ws[k];
-    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',sysDetectCore=' + sysDetectCore.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k)});};';
+    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',sysDetectCore=' + sysDetectCore.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k,false,m.lab)});};';
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const w = this.ws[k] = new Worker(url); URL.revokeObjectURL(url);
     w.onmessage = e => { const f = this.pend.get(e.data.id); if (f) { this.pend.delete(e.data.id); f.res(e.data.r); } };
     w.onerror = () => {                                 // a worker that fails: its pages are measured here instead, and it is not used again
       this.ws[k] = null; this.bad[k] = true;
-      [...this.pend].filter(([, f]) => f.k === k).forEach(([id, f]) => { this.pend.delete(id); Promise.resolve(f.m.rgba.byteLength ? f.m.rgba : f.m.again()).then(b => f.res(sysMeasure(b, f.m.w, f.m.h, f.m.k))); });          // the pixels may already have gone to the worker: the page is drawn again
+      [...this.pend].filter(([, f]) => f.k === k).forEach(([id, f]) => { this.pend.delete(id); Promise.resolve(f.m.rgba.byteLength ? f.m.rgba : f.m.again()).then(b => f.res(sysMeasure(b, f.m.w, f.m.h, f.m.k, false, f.m.lab))); });          // the pixels may already have gone to the worker: the page is drawn again
     };
     return w;
   },
   run(m, k = 0) {                                       // the answer, or null when it was stopped
     let w; try { w = this.bad[k] ? null : this.worker(k); } catch (e) { w = null; this.bad[k] = true; }
-    if (!w) return Promise.resolve(sysMeasure(m.rgba, m.w, m.h, m.k));
-    return new Promise(res => { const id = ++this.n; this.pend.set(id, { res, k, m }); w.postMessage({ id, rgba: m.rgba, w: m.w, h: m.h, k: m.k }, [m.rgba]); });          // the pixels are handed over, not copied
+    if (!w) return Promise.resolve(sysMeasure(m.rgba, m.w, m.h, m.k, false, m.lab));
+    return new Promise(res => { const id = ++this.n; this.pend.set(id, { res, k, m }); w.postMessage({ id, rgba: m.rgba, w: m.w, h: m.h, k: m.k, lab: m.lab }, [m.rgba]); });          // the pixels are handed over, not copied
   },
   stop() {                                              // leaving the layout: the workers end at once, and the pages already found stay
     this.token++; this.hold = null; sysPagesClear(); this.ws.forEach(w => w && w.terminate()); this.ws = []; this.bad = [];
@@ -421,9 +451,10 @@ function sysSync() {
   if (!S.pdf) return; const named = []; let gone = false;
   [...SYS.byPage.keys()].forEach(i => {
     const r = SYS.byPage.get(i), sl = S.pdf.slots[i]; if (r.geo === undefined) r.geo = sl ? sysGeo(sl) : '';
-    if (sl && r.geo === sysGeo(sl)) return;
+    const lbl = !SYS.hand.has(i) && r.lab !== undefined && r.lab !== !!S.set.systemLabels;          // Show system labels changed: a page nobody marked is found again (a marked page keeps its Selections as they are)
+    if (sl && r.geo === sysGeo(sl) && !lbl) return;
     sysHoldTurns();          // the page's stops are about to collapse: its placed turns are kept until it is found again
-    if (SYS.hand.has(i) && S.pdf.keep.includes(i)) named.push(pageNo(i));
+    if (!lbl && SYS.hand.has(i) && S.pdf.keep.includes(i)) named.push(pageNo(i));
     SYS.byPage.delete(i); SYS.scan.delete(i); SYS.hand.delete(i); gone = true;
   });
   if (!gone) return;
@@ -483,7 +514,7 @@ function sysFresh() { const g = S.pdf ? S.pdf.gen || 0 : -1; if (SYS.gen !== g) 
 /* why a page's staves joined or split, and what stopped each system's reach: a fresh measuring on this thread with the diagnostic on (nothing is kept; only checks use it) */
 async function sysDiagnose(idx) {
   const slot = S.pdf.slots[idx], sc = await peScan(slot.src, SYS_W, null, 0.85, false, true);
-  return sysMeasure(sc.rgba, sc.w, sc.h, 0.85, true);
+  return sysMeasure(sc.rgba, sc.w, sc.h, 0.85, true, !!S.set.systemLabels);
 }
 /* one page: its systems as fractions of the page ({ systems, tilt, staves }), found once and kept */
 async function sysDetectPage(idx, lane) {
@@ -491,9 +522,9 @@ async function sysDetectPage(idx, lane) {
   const hit = SYS.byPage.get(idx); if (hit) return hit;
   const tok = SYS.token, geo = sysGeo(S.pdf.slots[idx]), slot = S.pdf.slots[idx], draw = () => peScan(slot.src, SYS_W, null, 0.85, false, true), sc = await draw();
   if (tok !== SYS.token) return null;
-  const m = await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, again: async () => (await draw()).rgba, token: tok }, lane || 0);
+  const lab = !!S.set.systemLabels, m = await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab, again: async () => (await draw()).rgba, token: tok }, lane || 0);
   if (!m || tok !== SYS.token) return null;
-  const tilt = m.tilt || 0, r = m.bare ? { systems: [], tilt: 0, staves: 0, geo, full: true } : { systems: m.systems, tilt, staves: m.staves, geo, full: !m.systems.length };
+  const tilt = m.tilt || 0, r = m.bare ? { systems: [], tilt: 0, staves: 0, geo, lab, full: true } : { systems: m.systems, tilt, staves: m.staves, geo, lab, full: !m.systems.length };
   if (m.stv && m.stv.length) r.stv = m.stv;          // where its staves are, so a mark by hand takes its edges from them with no new drawing
   if (SYS.byPage.has(idx)) return SYS.byPage.get(idx);          // marked or restored while it was being found: that stays
   SYS.byPage.set(idx, r); stageDirty = true; return r;

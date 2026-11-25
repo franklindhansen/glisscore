@@ -59,7 +59,7 @@ function syncPageLayout(glide) {
   const one = soloOn();
   document.querySelectorAll('input[name=pageLayout]').forEach(r => { r.checked = r.value === S.set.pageLayout; });
   const seg = $('#pagesField .seg'); if (seg && seg._place) seg._place(!!glide);
-  $('#firstAloneField').hidden = one; $('#centerFold').hidden = one; $('#letterboxField').hidden = !sysOn(); applyTransitionUI();
+  $('#firstAloneField').hidden = one; $('#centerFold').hidden = one; $('#letterboxField').hidden = !sysOn(); $('#systemLabelsField').hidden = !sysOn(); $('#systemLabelsText').textContent = tx('sys.labels'); $('#systemLabels').setAttribute('aria-label', tx('sys.labels')); applyTransitionUI();
   if (!sysOn() && (SYS.prog || SYS.job)) SYS.stop();          // leaving System ends the finding at once
   sysUI();
 }
@@ -213,7 +213,7 @@ const HS_OWN = ['audioKey', 'parts', 'aeView', 'pageLayout', 'fx', 'bp', 'sysSpl
 const outSet = () => { const o = {}; Object.keys(DEFAULTS).forEach(k => { if (!HS_OWN.includes(k) && !AE_SET.includes(k)) o[k] = S.set[k]; }); return o; };
 const HS_GROUPS = [
   ['Fades', ['fadesOn', 'fadeIn', 'fadeOut', 'fadeLen', 'fadeOutLen', 'fadeSplit', 'fadeStyle', 'fadeShape', 'fadeAuto', 'fadeAutoOut']],
-  ['Transition', ['transition', 'slideDir']], ['Transition length', ['flipDur', 'slideDur']], ['Turn reference', ['ref']], ['Bend', ['bend']], ['First page alone', ['firstAlone']],
+  ['Transition', ['transition', 'slideDir']], ['Transition length', ['flipDur', 'slideDur']], ['Turn reference', ['ref']], ['Bend', ['bend']], ['First page alone', ['firstAlone']], ['Show system labels', ['systemLabels']],
   ['Margin', ['margin']], ['Letterbox', ['letterbox']], ['Colors', ['bg', 'ink']], ['Invert', ['invert']], ['Shadows', ['shadowsOn', 'gutter', 'divider', 'turnShadow', 'turnSoft']], ['Under score', ['scoreAmt', 'scoreSoft']],
   ['Aspect', ['aspect']], ['Resolution', ['res']], ['Frame rate', ['fps']], ['Render method', ['method']], ['Codec', ['codec']], ['Video quality', ['videoQuality']],
   ['Credits', ['creditsOn', 'creditsAt', 'creditsWithLast', 'creditsEarly', 'creditsFont', 'creditsBase', 'credTitleB', 'credTitleI', 'credTitleFont', 'credL2B', 'credL2I', 'credL2Font', 'credL3B', 'credL3I', 'credL3Font']],

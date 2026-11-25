@@ -118,6 +118,53 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     if (c.out.length) { const hit = c.out.filter(t => s.some(q => { const r = sel(q); return r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]; })); chk(n + ': text that does not belong stays out', !hit.length, hit.length + ' of ' + c.out.length + ' taken in: ' + hit.map(fmt).join(' '), dg); }
   }
 
+  // Show system labels: names left of each system's staff
+  {
+    const L = await PDFDocument.create(), lf = await L.embedFont(StandardFonts.Helvetica), X0 = 120, tops = [120, 330, 540], D2 = D;
+    const page = (names, extra) => {
+      const pg = L.addPage([PW, PH]), y = v => PH - v, ln = (x0, y0, x1, y1, t) => pg.drawLine({ start: { x: x0, y: y(y0) }, end: { x: x1, y: y(y1) }, thickness: t, color: rgb(0, 0, 0) }), box = [];
+      tops.forEach((T, k) => {
+        for (let j = 0; j < 5; j++) ln(X0, T + j * D2, 541, T + j * D2, 0.6);
+        ln(X0 - 0.3, T, X0 - 0.3, T + 4 * D2, 1.0); ln(X0 - 8, T, X0 - 8, T + 4 * D2, 2.2);          // the system line and a bracket
+        for (let q = 0; q < 6; q++) pg.drawEllipse({ x: X0 + 40 + q * 70, y: y(T + (1 + q % 7) * D2 / 2), xScale: 3.2, yScale: 2.4, color: rgb(0, 0, 0) });
+        const nm = names[k]; if (nm) { const w = lf.widthOfTextAtSize(nm[0], nm[2]); pg.drawText(nm[0], { x: nm[1], y: y(T + 2 * D2 + 0.37 * nm[2]), size: nm[2], font: lf, color: rgb(0, 0, 0) }); box.push([nm[1], T + 2 * D2 - 0.37 * nm[2], nm[1] + w, T + 2 * D2 + 0.37 * nm[2]]); } else box.push(null);
+      });
+      if (extra) extra(pg, y, lf); return box;
+    };
+    const b0 = page([['Violoncello', 55, 10], ['Vc.', 84, 10], ['Cb.', 88, 10]]);                                   // 0: full names on the first system, short ones on the later systems
+    const b1 = page([['Violoncello', 55, 10], null, null]);                                                         // 1: names on the first system only
+    const b2 = page([null, null, null], (pg, y, f) => { pg.drawText('12', { x: 25, y: y(tops[0] + 2 * D2 + 3), size: 10, font: f, color: rgb(0, 0, 0) }); pg.drawText('see note', { x: 22, y: y(tops[1] + 2 * D2 + 3), size: 9, font: f, color: rgb(0, 0, 0) }); });          // 2: a page number and a margin note beside a system, set apart
+    await open(Buffer.from(await L.save()));
+    await p.evaluate(() => { setPageLayout('system'); });
+    const lefts = async () => p.evaluate(async () => { const o = []; for (let i = 0; i < 3; i++) { const r = await sysDetectPage(i); o.push(r.systems.map(s => s.left)); } return o; });
+    const wait = async () => { await p.waitForFunction(() => !SYS.prog && S.pdf.keep.every(i => SYS.byPage.has(i)), null, { timeout: 60000 }); await p.waitForTimeout(300); };
+    await wait();
+    const on = await lefts(), out2 = []; const fr = (v) => v * PW;
+    chk('labels: full names on the first system and short ones on later ones, every left edge reaches its names', on[0].length === 3 && on[0].every((l, k) => fr(l) <= b0[k][0] - DOT + EPS), JSON.stringify(on[0].map(l => r1(fr(l)))) + ' names at ' + JSON.stringify(b0.map(b => r1(b[0]))));
+    chk('labels: names on the first system only, later systems take the leftmost labeled edge', on[1].length === 3 && on[1].every(l => Math.abs(l - on[1][0]) < 1e-6) && fr(on[1][0]) <= b1[0][0] - DOT + EPS, JSON.stringify(on[1].map(l => r1(fr(l)))));
+    chk('labels: a page number and a margin note set apart are never taken', on[2].length === 3 && on[2].every(l => fr(l) > X0 - 8 - 6 && fr(l) < X0 - 8), JSON.stringify(on[2].map(l => r1(fr(l)))));
+    // off: every left edge is the attached-ink edge (the bracket)
+    await p.evaluate(() => { document.querySelector('#systemLabels').click(); }); await wait();
+    const off = await lefts();
+    chk('labels: with the switch off every left edge is the attached-ink edge', off.every(pg => pg.length === 3 && pg.every(l => fr(l) > X0 - 8 - 6 && fr(l) < X0 - 8)), JSON.stringify(off.map(pg => pg.map(l => r1(fr(l))))));
+    // toggling: one History step, a hand mark kept, the other pages found again; undo brings the names back
+    await p.evaluate(() => { document.querySelector('#systemLabels').click(); }); await wait();
+    await p.evaluate(() => { const r = SYS.byPage.get(1), list = r.systems.map(q => Object.assign({}, q)); list[0].left = 0.5; list[0].hx = 1; sysCommit(1, list); });
+    await p.waitForTimeout(1500);
+    const h0 = await p.evaluate(() => S.history.length);
+    await p.evaluate(() => { document.querySelector('#systemLabels').click(); }); await wait();
+    const st = await p.evaluate(() => ({ h: S.history.length, hand: SYS.byPage.get(1).systems[0].left, lab0: SYS.byPage.get(0).lab, lab1: SYS.byPage.get(1).lab, left0: SYS.byPage.get(0).systems[0].left, off: S.set.systemLabels, name: setStepNames({ systemLabels: true }, { systemLabels: false }).join() }));
+    chk('labels: toggling is one History step named after the switch', st.h === h0 + 1 && st.name === 'Show system labels', JSON.stringify(st));
+    chk('labels: a page with a hand-set edge keeps it when the switch is toggled, the others are found again', st.hand === 0.5 && st.lab0 === false && fr(st.left0) > X0 - 14 && fr(st.left0) < X0 - 8, JSON.stringify(st));
+    await p.evaluate(() => { document.querySelector('#bUndo').click(); }); await wait();
+    const un = await p.evaluate(() => ({ on: S.set.systemLabels, lab0: SYS.byPage.get(0).lab, left0: SYS.byPage.get(0).systems[0].left, hand: SYS.byPage.get(1).systems[0].left }));
+    chk('labels: undo brings the names back and the hand-set edge stays', un.on === true && un.lab0 === true && fr(un.left0) <= b0[0][0] - DOT + EPS && un.hand === 0.5, JSON.stringify(un));
+    // saved and restored; a file without the setting keeps the current value
+    const sv = await p.evaluate(async () => { const t = buildExport('settings'); const has = /"systemLabels":\s*true/.test(t); S.set.systemLabels = false; const d = JSON.parse(t); delete d.settings.systemLabels; await importSettings(new File([JSON.stringify(d)], 's.txt')); const kept = S.set.systemLabels === false; await importSettings(new File([t], 's.txt')); return { has, kept, back: S.set.systemLabels === true }; });
+    chk('labels: the setting is saved and restored, and a file without it keeps the current value', sv.has && sv.kept && sv.back, JSON.stringify(sv));
+    void b2; void out2;
+  }
+
   // the local lookalike of the screenshots: one system per system drawn (page 1 orchestral, page 2 voice and piano, page 3 three stacked)
   const lk = process.env.LOOKALIKE_PDF;
   if (!lk || !fs.existsSync(lk)) out('PASS', 'lookalike skipped: LOOKALIKE_PDF is not set', '');

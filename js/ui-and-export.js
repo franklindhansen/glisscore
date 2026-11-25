@@ -333,7 +333,8 @@ function syncControls() {
   $('#bend').value = s.bend; $('#bendOut').textContent = s.bend + '%';
   document.querySelectorAll('input[name=ref]').forEach(r => r.checked = r.value === s.ref);
   syncFirstAlone(); syncPageLayout(false);
-  $('#margin').value = s.margin; $('#marginOut').textContent = s.margin + '%'; $('#letterbox').checked = !!s.letterbox;
+  if (S.pdf && sysOn()) sysFresh();          // a setting brought back by Undo or a settings file may change what the System layout found (Show system labels): sysSync finds those pages again
+  $('#margin').value = s.margin; $('#marginOut').textContent = s.margin + '%'; $('#letterbox').checked = !!s.letterbox; $('#systemLabels').checked = !!s.systemLabels;
   if (CSEL.bg) CSEL.bg.paint(); updateHint();
   $('#invert').checked = !!s.invert; $('#inkField').hidden = !s.invert;
   if (CSEL.ink) CSEL.ink.paint();
@@ -742,6 +743,7 @@ function bindSettings() {
   });
   $('#margin').addEventListener('input', e => { S.set.margin = +e.target.value; $('#marginOut').textContent = S.set.margin + '%'; dirty(); });
   $('#letterbox').addEventListener('change', e => { S.set.letterbox = e.target.checked; dirty(); });
+  $('#systemLabels').addEventListener('change', e => { S.set.systemLabels = e.target.checked; dirty(); if (S.pdf && sysOn()) sysFresh(); });
   colorSelect('bg', v => { S.set.bg = v; dirty(); });
   /* Invert colors: the paper drops out and the notes take the ink color; a light background is switched to black for you */
   const lumOf = hx => { const c = hexToRgb(hx); return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
