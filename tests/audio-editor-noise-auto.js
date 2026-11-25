@@ -44,8 +44,8 @@ async function steps(b) {
     await p.evaluate(() => document.querySelector('input[name=aeNrMethod][value=manual]').click()); await drag(0.5, 0.6); const n = await settle(/Select at least/), l = await p.evaluate(() => ({ dis: document.querySelector('#aeNrLearn').disabled, m: AE.nrMethod }));
     ok(tag + ': a drag under 0.3s shows "Select at least 0.3s" on the waveform\'s center line, and Learn stays off', !n.hidden && n.text === 'Select at least 0.3s.' && n.op > 0.9 && Math.abs(n.off) <= 0.5 && l.dis && l.m === 'manual', JSON.stringify({ n, l }));
     await p.evaluate(() => { aeStopClear(); }); await p.waitForTimeout(500);
-    await p.evaluate(() => aeTrimSaid('start', { turn: 2, t: 1 })); const t = await settle(/Page turn 2/);
-    ok(tag + ': a trim stop shows its note in the same place', !t.hidden && /Page turn 2/.test(t.text) && Math.abs(t.off) <= 0.5, JSON.stringify(t)); await p.evaluate(() => { aeStopClear(); }); await p.waitForTimeout(500);
+    await p.evaluate(() => aeTrimSaid('start', { turn: 2, t: 1 })); const t = await settle(/Turn 2 is in the way/);
+    ok(tag + ': a trim stop shows its note in the same place', !t.hidden && /Turn 2 is in the way/.test(t.text) && Math.abs(t.off) <= 0.5, JSON.stringify(t)); await p.evaluate(() => { aeStopClear(); }); await p.waitForTimeout(500);
   };
   await short('waveform');
   await p.evaluate(() => { const r = document.querySelector('input[name=aeView][value=spec]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(900); await short('spectrogram');

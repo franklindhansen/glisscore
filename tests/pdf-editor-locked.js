@@ -50,7 +50,7 @@ const fx = n => path.join(__dirname, 'fixtures', n);
 
   // 4. a certificate-encrypted PDF gets the existing could-not-read message
   await fresh(); await pick('pdf-certificate.pdf'); await p.waitForTimeout(1500);
-  ok('A certificate-encrypted PDF shows the could-not-read toast and opens nothing', /Could not read this PDF/.test(await toastNow()) && !(await p.evaluate(() => !!S.pdf)), await toastNow());
+  ok('A certificate-encrypted PDF shows the could-not-read toast and opens nothing', /Can’t read this PDF/.test(await toastNow()) && !(await p.evaluate(() => !!S.pdf)), await toastNow());
 
   // 5. an unlocked PDF after a locked or restricted one restores everything
   for (const f of ['pdf-restricted.pdf', 'pdf-user-password.pdf']) {

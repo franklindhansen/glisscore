@@ -37,7 +37,7 @@ const dig = (b, path) => { let s = 0, e = b.length, hit = null; for (const t of 
       await p.evaluate(() => { window.__saved = null; S.set.audioFormat = 'm4a256'; AE.d.vStart = 0; AE.d.vEndSet = null; aeRefresh(); }); await p.waitForTimeout(500); await p.evaluate(() => aeExport()); for (let i = 0; i < 200 && !(await p.evaluate(() => window.__saved)); i++) await p.waitForTimeout(250);
       const saved = await p.evaluate(() => window.__saved), text = await p.evaluate(() => document.body.innerText);
       ok('256kbps asked for, this browser stops at 192kbps: the file is still made', !!saved);
-      ok('and the message says it was made at 192kbps because the browser cannot encode 256kbps', /M4A at 192kbps/.test(text) && /can’t encode M4A at 256kbps/.test(text), text.match(/Audio saved[^\n]*\n?[^\n]*/) && text.match(/Audio saved[^\n]*\n?[^\n]*/)[0]);
+      ok('and the message says it was made at 192kbps because the browser cannot encode 256kbps', /M4A 192kbps/.test(text) && /can’t do 256kbps/.test(text), text.match(/Saved \([^\n]*\n?[^\n]*/) && text.match(/Saved \([^\n]*\n?[^\n]*/)[0]);
     } }
   ok('no errors', errs.length === 0, errs.join(' | ')); await br.close();
 })();

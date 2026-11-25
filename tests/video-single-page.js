@@ -110,7 +110,7 @@ const K = '__keyframes';
   await pick('single'); await settle();
   const after = await S(s => ({ turns: s.turns.slice(), edited: s.turnsEdited, set: s.set.pageLayout, hist: s.history.length }));
   ok('hand-edited turns are re-spaced evenly for the new layout', after.turns.length === 2 && !after.edited && near(after.turns[1] - after.turns[0], after.turns[0] - off0 - vs0, 0.01), JSON.stringify(after));
-  ok('it says so', /spaced evenly/i.test(await p.evaluate(() => document.querySelector('#toast').textContent)), await p.evaluate(() => document.querySelector('#toast').textContent));
+  ok('it says so', /respaced/i.test(await p.evaluate(() => document.querySelector('#toast').textContent)), await p.evaluate(() => document.querySelector('#toast').textContent));
   ok('the change is one history step', after.hist === before.hist + 1, JSON.stringify({ before: before.hist, after: after.hist }));
   await p.evaluate(() => document.querySelector('#bUndo').click()); await settle();
   const undone = await S(s => ({ turns: s.turns.slice(), edited: s.turnsEdited, set: s.set.pageLayout, n: s.spreads.length }));
@@ -121,7 +121,7 @@ const K = '__keyframes';
   // turns that were never moved are re-spaced without a notice
   await p.evaluate(() => { document.querySelector('#toast').classList.remove('show'); document.querySelector('#toast').textContent = ''; });
   await S(s => { s.turnsEdited = false; }); await pick('spread'); await settle();
-  ok('untouched turns are re-spaced quietly', await p.evaluate(() => !/spaced evenly/i.test(document.querySelector('#toast').textContent)));
+  ok('untouched turns are re-spaced quietly', await p.evaluate(() => !/respaced/i.test(document.querySelector('#toast').textContent)));
 
   // settings export and import
   await pick('single'); await settle();

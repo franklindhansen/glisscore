@@ -54,7 +54,7 @@ const pay = f => ({ name: f.name, mimeType: f.mimeType, buffer: f.buffer });
     ok('dragging a part along the lane moves it to its new place (' + path + ')', s.names.join() === 'B.wav,C.wav,A.wav', s.names.join());
     ok('the joined sound follows: B first, A last (' + path + ')', near(await pitch(p, 0.5), 880, 60) && near(await pitch(p, 5.5), 440, 40), (await pitch(p, 0.5)) + ' ' + (await pitch(p, 5.5)));
     ok('the page turns are spaced evenly again (' + path + ')', s.edited === false && near(s.turns[1] - s.turns[0], s.turns[2] - s.turns[1], 0.01) && !near(s.turns[0], 1, 0.05), JSON.stringify(s.turns));
-    ok('a toast says the turns were spaced again, because they had been placed by hand (' + path + ')', /spaced evenly/i.test(s.toast), s.toast);
+    ok('a toast says the turns were spaced again, because they had been placed by hand (' + path + ')', /respaced/i.test(s.toast), s.toast);
     ok('it is one History step (' + path + ')', s.hist === before.hist + 1, before.hist + ' → ' + s.hist);
     ok('the parts moved on the shared spring, then came to rest (' + path + ')', early.length > 0 && await p.evaluate(() => Object.keys(TL.hs).filter(k => /^pm/.test(k)).every(k => Math.abs(TL.hs[k].x) < 0.01)), JSON.stringify(early));
     { const e = await edits(p), want = [[0, 0.3, 300], [2.5, 2.8, 1000], [4.5, 4.9, 500], [5.8, 6, 300]], is = e.length === want.length && e.every((x, i) => near(x[0], want[i][0], 0.003) && near(x[1], want[i][1], 0.003) && x[2] === want[i][2]);
@@ -74,7 +74,7 @@ const pay = f => ({ name: f.name, mimeType: f.mimeType, buffer: f.buffer });
     await drag(p, g2.left + (g2.parts[1].x0 + g2.parts[1].x1) / 2, g2.top + g2.y, g2.left + (g2.parts[1].x0 + g2.parts[1].x1) / 2 + 2, 3); await p.waitForTimeout(300);
     s = await state(p); ok('a click on a part changes nothing (' + path + ')', s.names.join() === 'A.wav,B.wav,C.wav' && s.hist === h0, s.names.join());
     await drag(p, g2.left + (g2.parts[0].x0 + g2.parts[0].x1) / 2, g2.top + g2.y, g2.left + (g2.parts[1].x0 + g2.parts[1].x1) / 2 + 30); await p.waitForTimeout(1200); s = await state(p);
-    ok('turns not placed by hand are spaced again with no toast (' + path + ')', s.names.join() === 'B.wav,A.wav,C.wav' && !/spaced evenly/i.test(s.toast), s.names.join() + ' ' + s.toast);
+    ok('turns not placed by hand are spaced again with no toast (' + path + ')', s.names.join() === 'B.wav,A.wav,C.wav' && !/respaced/i.test(s.toast), s.names.join() + ' ' + s.toast);
     await p.evaluate(() => undo()); await p.waitForTimeout(1000);
     // the end trim cut into the last part: moved away from the end, the part keeps its cut as its own trim, and the end trim goes back to the end
     { await p.evaluate(() => { S.vEndSet = 5.5; onTrimChanged(); TL.staticDirty = true; }); await p.waitForTimeout(300); const g6 = await geo(p), h6 = (await state(p)).hist, o0 = await p.evaluate(() => S.set.parts[2].o);

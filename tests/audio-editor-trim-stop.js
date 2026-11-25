@@ -14,7 +14,7 @@ function wav(file, secs) { const sr = 48000, n = sr * secs, b = Buffer.alloc(44 
   await p.mouse.move(g.x + g.xs + 2, g.y); await p.mouse.down(); for (let i = 1; i <= 10; i++) await p.mouse.move(g.x + g.xs + (g.x60 - g.xs) * i / 10, g.y); 
   const a = await p.evaluate(() => { const n = document.querySelector('#aeStopNote'); return { vs: AE.d.vStart, hidden: n.hidden, text: n.textContent, op: getComputedStyle(n).opacity, mark: !!AE.stopMark }; });
   await p.mouse.up();
-  ok('the start stops before the first page turn and the waveform says why', a.vs < 30 && a.vs > 25 && !a.hidden && /Page turn 1/.test(a.text) && a.mark, JSON.stringify(a));
+  ok('the start stops before the first page turn and the waveform says why', a.vs < 30 && a.vs > 25 && !a.hidden && /Turn 1 is in the way/.test(a.text) && a.mark, JSON.stringify(a));
   await p.waitForTimeout(5000);
   const z = await p.evaluate(() => ({ hidden: document.querySelector('#aeStopNote').hidden, mark: !!AE.stopMark })); ok('the note goes away by itself', z.hidden && !z.mark, JSON.stringify(z));
   ok('no page errors', errs.length === 0, errs.join(' | ')); fs.unlinkSync(f); await b.close();

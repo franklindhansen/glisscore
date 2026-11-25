@@ -136,7 +136,7 @@ function tapTurn() {
   S.turnsEdited = true;
   normalizeTurns();
   onTurnsChanged();
-  toast(tx('vid.turnset', { noun: turnNoun(), n: i + 1, t: fmt(S.turns[i] - S.vStart) }));
+  toast(tx('vid.turnset', { noun: turnNoun(), n: i + 1 }));
 }
 
 /* ====================================================================
@@ -1426,18 +1426,18 @@ function drawTimeline() {
   // tooltip
   let tipI = TL.drag && TL.drag.kind === 'turn' ? TL.drag.i : TL.hover;
   if (tipI >= 0 && S.turns[tipI] != null) {
-    const x = t2x(shownTurn(tipI)), txt = (hasCreditsSpread() && tipI === S.turns.length - 1 ? 'Credits' : turnNoun() + ' ' + (tipI + 1)) + ' · ' + fmt(shownTurn(tipI) - S.vStart);
+    const x = t2x(shownTurn(tipI)), txt = (hasCreditsSpread() && tipI === S.turns.length - 1 ? 'Credits' : turnNoun() + ' ' + (tipI + 1));
     tlTag(c, x, tlTagY(), txt);
   }
   if (TL.hoverCr || (TL.drag && TL.drag.kind === 'credEnd')) {
-    const x = t2x(S.creditsEnd), txt = 'Credits end · ' + fmt(S.creditsEnd - S.vStart);
+    const x = t2x(S.creditsEnd), txt = 'Credits end';
     tlTag(c, x, tlTagY(), txt);
   }
   { const act = TL.drag && TL.drag.kind === 'seam' ? TL.drag : null, h = act || TL.hoverSeam, g = h && tlEdges().find(q => q.k === h.k && q.side === h.side);          // an edge's cut or space, while it is pointed at or moved (nothing at full length)
     if (g) { const parts = act && act.side === 'S' && act.moved ? act.parts : S.set.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * S.pxPerSec : 0), tlTagY(), txt); } }
   const tw = TL.drag && TL.drag.kind === 'trim' ? TL.drag.which : TL.hoverTrim;
   if (tw) {
-    const atHome = tw === 'start' ? S.vStart === 0 : S.vEndSet == null, x = t2x(tw === 'start' ? S.vStart : vEnd()), txt = trimText(tw) + (atHome ? '' : ' · Double-click to reset');
+    const x = t2x(tw === 'start' ? S.vStart : vEnd()), txt = trimText(tw);
     tlTag(c, x, tlTagY('ruler'), txt);
   }
   TL.overlayDirty = false;
@@ -1638,7 +1638,7 @@ function endDrag(e) {
   if (d.kind === 'turn' && d.moved) onTurnsChanged();
   if (d.kind === 'credEnd') {
     if (!d.moved) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); }
-    else toast(tx('vid.credend', { t: fmt(S.creditsEnd - S.vStart) }));
+    else toast(tx('vid.credend'));
   }
   if (d.kind === 'trim') {
     if (!d.moved) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); }
@@ -1777,12 +1777,12 @@ TL.canvas.addEventListener('dblclick', e => {
   { const p = tlPoint(e), sg = hitSeam(p); if (sg) { const parts = seamHome(S.set.parts, S.audio.plan, sg.k, sg.side); if (parts) { Transport.pause(); const d = seamGrab(sg, p); d.dbl = true; seamMove(d, parts); seamEnd(d); } return; } }
   const which = hitTrim(tlPoint(e)); if (!which) return;
   const home = which === 'start' ? 0 : null;
-  if (which === 'start' ? S.vStart === 0 : S.vEndSet == null) { toast(trimText(which) + '.'); return; }
+  if (which === 'start' ? S.vStart === 0 : S.vEndSet == null) return;
   pushHistory(); const lo0 = tlLo(), from = Object.assign(tlMap(), { lo: lo0, hi: tlHi(), s: TL.trimD ? TL.trimD.s : S.vStart, e: TL.trimD ? TL.trimD.e : vEnd() });
   if (which === 'start') S.vStart = 0; else S.vEndSet = home;
   S.time = clamp(S.time, S.vStart, vEnd());
   if (!S.fitMode) { TL.inner.style.width = tlInnerWidth() + 'px'; TL.scroller.scrollLeft = Math.max(0, TL.scroller.scrollLeft + (lo0 - tlLo()) * S.pxPerSec); }
-  normalizeTurns(); onTurnsChanged(); onTrimChanged(); if (from) tlGlide(from); toast(trimText(which) + '.');
+  normalizeTurns(); onTurnsChanged(); onTrimChanged(); if (from) tlGlide(from);
 });
 TL.canvas.addEventListener('pointerup', e => { tlPinchUp(e); endDrag(e); });
 TL.canvas.addEventListener('pointercancel', e => { tlPinchUp(e); endDrag(e); });

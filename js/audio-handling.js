@@ -923,7 +923,7 @@ async function addAudio(input) {
     const audio = await buildAudio(srcs, parts, live); live();
     pushHistory(); TL.pm = null; audioSwapIn(audio, false); S.set.audioKey = setKeyOf(srcs); saveSettings(); onTrimChanged(); updateButtons();
     const many = files.length > 1, warn = add.map(x => x.warn.map(t => (srcs.length > 1 ? tx('aud.in', { name: x.name }) + ' ' : '') + t).join(' ')).filter(Boolean).join(' ');
-    toast((many ? tx('aud.added.many', { n: files.length }) : tx('aud.added', { name: files[0].name })) + (warn ? ' ' + warn : '') + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
+    toast((many ? tx('aud.added.many', { n: files.length }) : tx('aud.added', { i: audLive().length, name: files[0].name })) + (warn ? ' ' + warn : '') + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
   } catch (e) {
     if (e === STALE) return;
     console.error(e);

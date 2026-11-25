@@ -27,7 +27,7 @@ const results = []; const ok = (n, pass, info = '') => results.push((pass ? 'PAS
   const ba = await p.evaluate(() => ({ bal: AE.d.fx.imager.bal, pressed: document.querySelector('#aeBalAuto').getAttribute('aria-pressed'), even: document.querySelector('#aeLR').classList.contains('even'), val: document.querySelector('#aeBalVal').textContent }));
   ok('Auto sets the balance to even: the button stays pressed and the meters read even', Math.abs(ba.bal) > 0 && ba.pressed === 'true' && ba.even, JSON.stringify(ba));
   const sc = await p.evaluate(() => { const t = [], o = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (s, ...r) { t.push(String(s)); return o.call(this, s, ...r); }; aeScopeDraw(); CanvasRenderingContext2D.prototype.fillText = o; const m = document.querySelector('.im-corr'); return { t, words: [...m.querySelectorAll('span')].length, text: m.textContent.trim(), tip: m.title }; });
-  ok('the scope draws L and R and no Mono, and the meter under it has no end words but keeps its tooltip', sc.t.includes('L') && sc.t.includes('R') && !sc.t.includes('Mono') && sc.words === 0 && sc.text === '' && /alike/.test(sc.tip), JSON.stringify(sc));
+  ok('the scope draws L and R and no Mono, and the meter under it has no end words but keeps its tooltip', sc.t.includes('L') && sc.t.includes('R') && !sc.t.includes('Mono') && sc.words === 0 && sc.text === '' && /Left-right match/.test(sc.tip), JSON.stringify(sc));
   // summary follows the live hold while playing, and returns when stopped
   await p.evaluate(() => aeTool('level')); await p.waitForTimeout(900);
   await p.evaluate(() => document.querySelector('#aePlay').click()); await p.waitForTimeout(900);

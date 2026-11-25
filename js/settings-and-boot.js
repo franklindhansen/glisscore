@@ -129,9 +129,9 @@ function askWarn(title, msg, yesLabel, noLabel = 'Go back') {
   });
 }
 async function onExportClick() {
-  if (!S.audio && !await askWarn('No audio loaded', 'There is no audio, so the video will be silent. Add audio first, or export a silent video.', 'Export silent video')) return;
+  if (!S.audio && !await askWarn('No audio loaded', 'No audio, so the video will be silent.', 'Export silent video')) return;
   if (S.set.creditsOn === true && !creditsHasText()) {             // credits with no words would silently leave them out of the video
-    const off = await askWarn('Credits are enabled but empty', 'Add a title, line of text, or turn credits off. Without any text, no credits will appear in the video.', 'Turn off credits and export');
+    const off = await askWarn('Credits are enabled but empty', 'Add a title or text, or turn credits off.', 'Turn off credits and export');
     if (!off) return;
     S.set.creditsOn = false; $('#creditsOn').checked = false; applyGroupSwitches(); syncCredits(); saveSettings();
   }

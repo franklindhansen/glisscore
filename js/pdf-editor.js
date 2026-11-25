@@ -1284,7 +1284,7 @@ async function peExportPdf() {
   } catch (e) { if (PE.expStop) toast(tx('pe.expstop')); else { console.error(e); toast(e && e.message === 'offline' ? tx('pe.offline') : tx('pe.savefail'), 'long'); } }
   finally { PE.exporting = false; PE.expStop = false; stop.hidden = true; btn.classList.remove('exporting'); btn.style.removeProperty('--p'); lb.textContent = label; if (PE.d) { const eb = $('#peExport'); eb.disabled = !!pdfWhy(); } else btn.disabled = false; }
 }
-const peLeave = () => PE.exporting ? askWarn('Close the editor?', 'Your PDF is still being exported. Closing the editor now stops the export and nothing is saved.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
+const peLeave = () => PE.exporting ? askWarn('Close the editor?', 'PDF is still exporting. Closing now stops it and saves nothing.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
 /* ---- Dim: the user draws boxes on a page; the music under a box is drawn faded in the grid, the large view, the video, and the exported PDF ----
    A box is kept in the file's own page (see dimKey), so it follows the page when it is turned, cropped, or levelled. While one is drawn or dragged the layer holds the numbers (as fractions of the picture the user sees); the page's recipe changes once, when the pointer lets go. */
 const DIM_MIN = 28, DIM_HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'], dimX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';

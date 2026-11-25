@@ -14,7 +14,7 @@ const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' +
     const loaded = await size(), tag = w + 'x' + h + ': ';
     ok(tag + 'a reference arriving does not change the EQ Match card or the graph', (w < 700 || Math.abs(empty.card - loaded.card) < 0.5) && Math.abs(empty.graph - loaded.graph) < 0.5, JSON.stringify({ empty, loaded }));
     const flat = await p.evaluate(async () => { AE.d.fx.eq.curve = new Array(AE.d.fx.eq.curve.length).fill(0); aeFx(() => {}); document.querySelector('#aeRefBands').click(); await new Promise(r => setTimeout(r, 400)); return { bands: AE.d.fx.eq.bands.length, curve: !!AE.d.fx.eq.curve, open: AE.matchOpen, toast: [...document.querySelectorAll('.toast, #toast')].map(t => t.textContent).join('|') }; });
-    ok(tag + 'Turn into bands on a flat match says so and keeps the match', flat.bands === 0 && flat.curve && flat.open && /already flat/.test(flat.toast), JSON.stringify(flat));
+    ok(tag + 'Turn into bands on a flat match says so and keeps the match', flat.bands === 0 && flat.curve && flat.open && /Already flat/.test(flat.toast), JSON.stringify(flat));
     await p.close();
   }
   ok('no page errors', !errs.length, errs.slice(0, 2).join(' | '));

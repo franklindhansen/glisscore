@@ -17,6 +17,9 @@ const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + n
   await p.evaluate(async old => { S.set.transition = 'slide'; await importSettings(new File([old], 's.json')); }, old);
   const got = await p.evaluate(() => ({ t: S.set.transition, c: document.querySelector('input[name=transition]:checked').nextElementSibling.textContent, d: S.set.flipDur }));
   ok('a settings file with transition "flip" loads as Turn', got.t === 'flip' && got.c === 'Turn' && got.d === 1.5, JSON.stringify(got));
+  const tags = await p.evaluate(() => { const o = S.vStart; const r = {}; try { S.vStart = -2; r.before = trimText('start'); S.vStart = 2; r.into = trimText('start'); S.vStart = 0; r.same = trimText('start'); } finally { S.vStart = o; } r.set = tx('vid.turnset', { noun: 'Turn', n: 1 }); r.cred = tx('vid.credend'); return r; });
+  ok('the video markers read short lines, never "Double-click to reset"', tags.before === '2.0s before audio' && tags.into === '2.0s into audio' && tags.same === 'With audio' && !/Double-click/.test(JSON.stringify(tags)), JSON.stringify(tags));
+  ok('T and the credits end say "Turn 1 set" and "Credits end set"', tags.set === 'Turn 1 set' && tags.cred === 'Credits end set', JSON.stringify(tags));
   ok('no page errors', errs.length === 0, errs.join('; '));
   await b.close();
 })();

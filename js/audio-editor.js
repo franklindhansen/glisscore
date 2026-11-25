@@ -250,7 +250,7 @@ function sheetHide(el) {
 function aeDropPreview(d) { const n = d ? d.fx.noise : S.set.fx.noise; if (NRJ.pv && S.audio && nrReady(n) && !(d && aeBp('noise')) && NRJ.pv.key === nrKey(n)) return; if (NRJ.pv) { NRJ.pv.run.cancel(); NRJ.pv = null; if (NRJ.onProg) NRJ.onProg(1); } }          // a run dropped with nothing to take its place ends its bar
 /* leaving while the audio is still being exported would throw the export away, so ask first */
 function aeLeave() {
-  return AE.exporting ? askWarn('Close the editor?', 'Your audio is still being exported. Closing the editor now stops the export and nothing is saved.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
+  return AE.exporting ? askWarn('Close the editor?', 'Audio is still exporting. Closing now stops it and saves nothing.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
 }
 function closeAudioEditor() { if (S.audio && S.audio.parts && !partsSame(S.audio.parts, S.set.parts)) audioSwap(S.set.parts); if (AE.exporting) AE.expStop = true; aeHistOpen(false); edLeadStop('ae'); aeStop(); aeFsStop(); AE.fsBusy = false; if (AE.full) aeFsApply(false); sheetHide($('#audioDlg')); AE.d = null; }
 function aeApply() {
@@ -2223,7 +2223,7 @@ function aeBpSync(d) {
 function aeBpUi() {
   const lit = aeLit(AE.d); aeBpSync(AE.d);          // editing a bypassed tool switches it back on
   $('#audioDlg').dataset.by = aeBy();          // a tool that no longer does anything has nothing to bypass
-  const act = aeBpSet(AE.tool).some(k => lit[k]), by = aeBpTool(AE.tool), ab = $('#aeAB'); ab.disabled = !act && !by; ab.setAttribute('aria-pressed', by); ab.title = 'Bypass this tool. Changing any control re-engages it.'; return lit;
+  const act = aeBpSet(AE.tool).some(k => lit[k]), by = aeBpTool(AE.tool), ab = $('#aeAB'); ab.disabled = !act && !by; ab.setAttribute('aria-pressed', by); ab.title = 'Bypass. Any change turns it back on.'; return lit;
 }
 /* the ring in the tool list: a tool that works in the background (Noise reduction: its main job, Learn, Remove hum; the Emulator: reading the reference or your audio) fills a blue ring with the share done,
    and only while another tool is open. With its own window open, the bar there says it, so it is said once. Learn knows no share, so a short arc turns */
@@ -2278,7 +2278,7 @@ function aePage(meta, instant) {
 }
 function aePageFit() { const w = $('#aePgWrap'); if (w.classList.contains('moving')) return; w.style.height = ($('#aePgWrap').classList.contains('meta') ? $('#aePgMeta') : $('#aePgMain')).offsetHeight + 'px'; }
 /* the export window stays up while the audio is made (like the video export): a progress page with the stage and a bar. It can be hidden to keep editing; the Export audio button then shows the progress and brings it back */
-function aeRunShow() { $('#aePgWrap').hidden = true; $('#aeExpRun').hidden = false; $('#aeRunStop').hidden = false; $('#aeRunHide').hidden = false; $('#aeRunClose').hidden = true; $('#aeRunBarWrap').hidden = false; $('#aeRunNote').hidden = false; $('#aeRunNote').textContent = 'You can keep editing while this runs. The Export audio button shows how far it is, and brings this window back.'; setDots($('#aeRunTitle'), 'Exporting your audio…'); $('#aeRunMsg').classList.remove('err'); $('#aeRunMsg').textContent = 'Processing…'; $('#aeRunBar').style.width = '0%'; $('#aeRunBarWrap').setAttribute('aria-valuenow', 0); $('#aeRunStop').disabled = false; }
+function aeRunShow() { $('#aePgWrap').hidden = true; $('#aeExpRun').hidden = false; $('#aeRunStop').hidden = false; $('#aeRunHide').hidden = false; $('#aeRunClose').hidden = true; $('#aeRunBarWrap').hidden = false; $('#aeRunNote').hidden = false; $('#aeRunNote').textContent = 'Keep editing while this runs. Export audio shows progress and reopens this.'; setDots($('#aeRunTitle'), 'Exporting your audio…'); $('#aeRunMsg').classList.remove('err'); $('#aeRunMsg').textContent = 'Processing…'; $('#aeRunBar').style.width = '0%'; $('#aeRunBarWrap').setAttribute('aria-valuenow', 0); $('#aeRunStop').disabled = false; }
 function aeRunProg(t, f) { $('#aeRunMsg').textContent = t; if (f != null) { const pc = Math.round(Math.min(1, f) * 100); $('#aeRunBar').style.width = pc + '%'; $('#aeRunBarWrap').setAttribute('aria-valuenow', pc); } }
 function aeRunEnd(state) {          // done, stopped or error: shown when the window is open (a toast says it when it is hidden)
   if ($('#aeExpDlg').hidden) { aeRunReset(); return; }

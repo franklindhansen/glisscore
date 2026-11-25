@@ -983,7 +983,7 @@ class Mp4Writer {
       const list = k === 'v' ? vChunks[i] : aChunks[i]; (k === 'v' ? vOff : aOff).push(pos);
       list.forEach(s => { body.push(s.d); pos += s.d.length; });
     });
-    if (pos > 0xfffffff0) throw new Error('The video is too large for a single MP4 file. Try a lower quality or a shorter video.');
+    if (pos > 0xfffffff0) throw new Error('The video is too large for one MP4. Try lower quality or a shorter video.');
     const moov = this._moov(vOff, aOff, vChunks, aChunks);
     const mdatHead = _B(_u32(pos - (ftyp.length + moov.length)), 'mdat');
     return new Blob([ftyp, moov, mdatHead, ...body], { type: this.pcm ? 'video/quicktime' : this.noVideo ? 'audio/mp4' : 'video/mp4' });
@@ -1428,7 +1428,7 @@ async function startExport(opts = {}) {
       foldSet('#expLinkFold', true);
     } catch (e) { console.warn(e); }
     finish(); dbg('EXPORT DONE: ' + EXP.name + ', ' + mb + ' MB');
-    expUI('done', o.W + '×' + o.H + ' · ' + fps + ' fps · ' + fmt(dur, 0) + ' · ' + mb + ' MB' + (r.ext === 'mov' ? ' · Lossless audio' : ''), 1, r.ext === 'webm' ? 'Your browser saved this as WebM. YouTube accepts it; for Final Cut or other editors, use Chrome or Safari to get an MP4.' : '');
+    expUI('done', o.W + '×' + o.H + ' · ' + fps + ' fps · ' + fmt(dur, 0) + ' · ' + mb + ' MB' + (r.ext === 'mov' ? ' · Lossless audio' : ''), 1, r.ext === 'webm' ? 'Saved as WebM. YouTube takes it. For Final Cut, export from Chrome or Safari to get MP4.' : '');
   } catch (e) {
     if (EXP.ctl !== ctl || ctl.cancelled) return;
     finish();

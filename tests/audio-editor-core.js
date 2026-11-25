@@ -15,13 +15,13 @@ const ok = (name, pass, info = '') => { results.push((pass ? 'PASS ' : 'FAIL ') 
     await p.waitForTimeout(400);
     return p.evaluate(() => (document.querySelector('#toast') || { textContent: '' }).textContent);
   };
-  const MSG = 'Part of this file was clipped';
+  const MSG = 'This file clipped when read';
 
   // 1–4: detection
   let p = await page();
   const t1 = await load(p, process.env.S + '/clamp.mp3');
   ok('clamped lossy file shows the import message', t1.includes(MSG), t1.slice(0, 160));
-  ok('… and it names the fix without advising a browser switch', t1.includes('convert it to float WAV') && !/safari|chrome|firefox|browser/i.test(t1.slice(t1.indexOf(MSG))));
+  ok('… and it names the fix without advising a browser switch', t1.includes('use float WAV') && !/safari|chrome|firefox|browser/i.test(t1.slice(t1.indexOf(MSG))));
   await p.close();
 
   p = await page();

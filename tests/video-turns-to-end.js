@@ -44,7 +44,7 @@ const K = '__keyframes';
   ok('the later turns keep their order at the least gap', r.turns.slice(3).every((t, i, a) => i === 0 || near(t - a[i - 1], D)) && near(r.turns[3] - r.turns[2], D) === (r.turns[3] - r.turns[2] < D + 0.02), JSON.stringify(r.turns));
   ok('the last turn sits at the end of the video', near(r.turns[n - 1], r0.ve - D + off), r.turns[n - 1] + ' vs ' + (r0.ve - D + off));
   ok('moved turns are dashed, the others keep their state', r.ph.slice(3).every(Boolean) && r.ph.slice(0, 3).every(v => !v), JSON.stringify(r.ph));
-  ok('Timeline help still counts pending turns', r.hint.startsWith((n - 3) + ' page turns still need placing'), r.hint);
+  ok('Timeline help still counts pending turns', r.hint.startsWith((n - 3) + ' turns to place'), r.hint);
   ok('one History step', r.n === 1, String(r.n));
   ok('one toast reports the move and explains the dashed handles', r.toast === (n - 3) + ' turns moved to the end. Drag dashed handles into place.', r.toast);
 
