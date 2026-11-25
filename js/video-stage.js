@@ -880,6 +880,7 @@ function layoutTimeline() {
 }
 /* A bracket that lands (or is double-clicked home) changes what the timeline shows: what Fit fits, or how much empty room the axis keeps. The view glides from the picture it had to the one it now has while the bracket stays on its time,
    so the bracket and the view are one motion, not a jump followed by a slide. The axis keeps the room of both pictures until it lands. */
+const tlVS = () => TL.glideT ? TL.glideT.s : S.vStart;          // the video's zero as drawn: the gliding marker's time during a reset glide, else the start
 const tlMap = (lo = tlLo()) => ({ b: S.pxPerSec, a: TL_ROOM - lo * S.pxPerSec - TL.scroller.scrollLeft });
 function tlGlideStop() {          // ends a glide where it is: what is on screen stays, and the axis goes back to its own room
   if (!TL.hold && !TL.glideId) return; cancelAnimationFrame(TL.glideId); TL.glideId = 0; TL.glideT = null; TL.scroller.classList.remove('gliding');
@@ -921,7 +922,7 @@ function drawRuler(c) {
   c.strokeStyle = C.line; c.beginPath(); c.moveTo(0, rulerH - .5); c.lineTo(vw, rulerH - .5); c.stroke();
   const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200];
   let step = steps.find(s => s * S.pxPerSec >= 80) || 1200;
-  const base = S.vStart, t0 = Math.max(0, x2t(0) - base), t1 = Math.min(duration(), x2t(vw) - base);   // the ruler counts video time
+  const base = tlVS(), t0 = Math.max(0, x2t(0) - base), t1 = Math.min(duration(), x2t(vw) - base);   // the ruler counts video time
   c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.strokeStyle = C.muted;
   const minor = step / 5, labelY = rulerLabelY(c, rulerH);
   c.globalAlpha = .45; c.beginPath();
@@ -946,7 +947,7 @@ function tlThumb(c, img, x, y, w, h) { if (img) c.drawImage(img, x, y, w, h); el
 /* a block's two lines: its name, and its time range in video time */
 function tlBlockText(c, x, y, lbl, a, b) {
   c.textBaseline = 'top'; c.font = tlFont.label(); c.fillStyle = TL.C.ink; c.fillText(lbl, x, y);
-  c.font = tlFont.time(); c.fillStyle = TL.C.muted; c.fillText(fmt(a - S.vStart) + ' – ' + fmt(b - S.vStart), x, y + TL_TIME_DY);
+  c.font = tlFont.time(); c.fillStyle = TL.C.muted; c.fillText(fmt(a - tlVS()) + ' – ' + fmt(b - tlVS()), x, y + TL_TIME_DY);
 }
 /* the words on an empty lane */
 function tlEmpty(c, y, h, txt) { c.fillStyle = TL.C.muted; c.font = tlFont.empty(); c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(txt, TL.vw / 2, y + h / 2); c.textAlign = 'left'; }
@@ -1672,7 +1673,7 @@ function seamPaint() { onTurnsChanged(); TL.staticDirty = true; TL.overlayDirty 
 function seamEnd(d) {
   clearTimeout(d.swapT);
   if (!d.moved) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); return; }
-  const sc = TL.scroller, hi = Math.max(d.hi, vEnd(), S.audio ? S.audio.duration : 0), from = S.fitMode && d.side === 'E' ? Object.assign(tlMap(d.lo), { lo: d.lo, hi, s: S.vStart, e: vEnd() }) : null;          // the picture the edge was let go on, for the glide to the new fit
+  const sc = TL.scroller, hi = Math.max(d.hi, vEnd(), S.audio ? S.audio.duration : 0), dT = d.side === 'S' && !d.dbl ? -(d.mark - d.head0) / d.rate : 0, from = S.fitMode && (d.side === 'E' || !d.dbl) ? (m => Object.assign(m, { a: m.a - dT * m.b, lo: d.lo + dT, hi: hi + dT, s: S.vStart + dT, e: vEnd() + dT }))(tlMap(d.lo)) : null;          // the picture the edge was let go on, for the glide to the new fit
   if (d.side === 'S' && !d.dbl) seamMove(d, d.parts);          // the start edge lands now
   saveSettings(); audioSwap(S.set.parts);
   const shift = d.side === 'S' && !d.dbl ? -(d.mark - d.head0) / d.rate * S.pxPerSec : 0;          // the music after a start edge stays still on screen, and the handle stays under the pointer
