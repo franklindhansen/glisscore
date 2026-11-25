@@ -66,7 +66,9 @@ The app's code is the script files in `js/`, loaded by the tags in `index.html`.
 
     zsh tests/run-all.sh
 
-Runs every check below, eight at a time (`-j N` sets how many; `-j 1` runs them one after another), and prints one line each with its time, any FAIL lines, the five slowest scripts, and the total (about 3.5 minutes). It serves the app itself. A check that reads the page a set time after an action and fails when the machine is busy goes in the `serial` list in `run-all.sh`, which runs it alone after the rest (today `tool-ring`, `menu-fade-out`, and `audio-editor-play-export`). `-o FILE` writes every PASS and FAIL line, sorted, to FILE; diff two of them to show two runs checked the same things.
+Runs every check below, eight at a time (`-j N` sets how many; `-j 1` runs them one after another), and prints one line each with its time, any FAIL lines, the five slowest scripts, and the total (about 12.5 minutes). It serves the app itself. A check that reads the page a set time after an action and fails when the machine is busy goes in the `serial` list in `run-all.sh`, which runs those checks after the rest, a few at a time (`-s N`). A check whose every read waits for the page to settle (`tests/lib/settle.js`) does not need to be there.
+
+A long sweep is shared out among several checks so no single one holds up the run: each part runs on its own, with the same steps and the same PASS lines as one long check, and the shared steps live in `tests/lib` (`video-speed-canvas-*` by window height, `video-speed-layout-*` by layout, `pdf-editor-widths-*` by tool and switch). Split only where each part checks the same things in the same state as before, and compare the `-o` files of a run before and after the split. `-o FILE` writes every PASS and FAIL line, sorted, to FILE; diff two of them to show two runs checked the same things.
 
 ## Disk store check
 

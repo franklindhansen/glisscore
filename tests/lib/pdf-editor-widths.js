@@ -1,7 +1,4 @@
-// PDF Editor widths: the window is swept from 300px to 1000px wide, and at each width every tool is looked at for anything that no longer fits:
-// a word cut off, a control passing the window's edge, two controls on top of each other, or the bar's count, field, and pills not on one row.
-// It also records the arrangement at each width (the tool list beside the window or as a drop-down, Re-size's cards beside each other or stacked, how many sizes sit on a row, Watermark's cards side by side or stacked), so the widths the style sheet switches at can be set from where an arrangement stops fitting.
-// Run with the app served on port 8123:  S=tests/fixtures NODE_PATH=$HOME/keyframes-tests/node_modules node tests/pdf-editor-widths.js     (STEP=4 to sweep finer, SHOW=1 to print every width)
+// Shared by the PDF Editor width checks, so the parts run as separate checks: the sweep of the tools from 1000px down to 300px, shared out between pdf-editor-widths-pages-to-crop.js and pdf-editor-widths-dim-to-watermark.js (each tool at each width is measured on its own, once the tool is fully on show), and where each arrangement stops fitting, in pdf-editor-widths-switches-dialog.js and -resize.js.
 const { chromium } = require('playwright-core');
 const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
 const URL = 'http://localhost:' + (process.env.PORT || 8123) + '/index.html', FX = process.env.S || 'tests/fixtures';
@@ -40,20 +37,13 @@ const look = () => {
     o4: (document.querySelector('.rz-opt:nth-child(4)') || document.body).getBoundingClientRect().right | 0, sh: shape ? shape.getBoundingClientRect().left | 0 : 0, bad: [...new Set(bad)]
   };
 };
-(async () => {
-  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1000, height: 900 } }); p.setDefaultTimeout(60000); const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto(URL); await p.setInputFiles('#pdfIn', FX + '/score.pdf'); await p.waitForFunction(() => S.pdf); await p.waitForTimeout(900);
-  await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(700);
-  const rows = {};
-  for (let w = TO; w >= FROM; w -= STEP) {
-    await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(160);
-    for (const t of TOOLS) {
-      await p.evaluate(n => peTool(n), t); await p.waitForFunction(n => (e => e && getComputedStyle(e).opacity === '1')(document.querySelector('.pe-tv[data-tool=' + n + ']:not([hidden]):not(.sliding)')), t); await p.waitForTimeout(60);
-      const r = await p.evaluate(look); (rows[t] = rows[t] || []).push({ w, ...r });
-    }
-  }
+exports.ok = ok; exports.URL = URL; exports.FX = FX; exports.TOOLS = TOOLS; exports.STEP = STEP; exports.FROM = FROM; exports.TO = TO; exports.look = look;
+
+// the switches in VARIANTS whose own query is in `kinds` (the dialog's pedlg or Re-size's rzcards), each measured in a page of its own
+exports.switches = async kinds => {
+  const b = await chromium.launch();
   // where each arrangement stops fitting: each switch in the style sheet is turned off in turn, and the window is swept down until something no longer fits
-  const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'style.css'), 'utf8');
+  const css = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'style.css'), 'utf8');
   // each switch: the style sheet's query, the tools it affects, and what it does. Turned off in turn, the window is swept down from just above it until something no longer fits;
   // the switch must sit above that width (so the arrangement has already changed when it would fail) and no more than 24px above it (so the room is not wasted)
   const VARIANTS = [
@@ -65,7 +55,7 @@ const look = () => {
     ['Re-size puts the numbers under the names', '@container rzcards (max-width:', ['resize'], 2]
   ];
   const qs = {}; // the n-th query of each kind, read from the sheet
-  for (const [label, head, tools, nth] of VARIANTS) {
+  for (const [label, head, tools, nth] of VARIANTS.filter(v => kinds.some(k => v[1].includes(k)))) {
     const all = [...css.matchAll(new RegExp(head.replace(/[()]/g, '\\$&') + '(\\d+)px\\)', 'g'))].map(m => +m[1]);
     const mine = head.includes('rzcards') ? all : all.filter(n => [744, 728, 560, 512, 288].includes(n)).sort((a, b) => b - a);
     const list = head.includes('rzcards') ? all.sort((a, b) => b - a) : (key => key)(mine.filter(n => n !== 728));
@@ -88,17 +78,36 @@ const look = () => {
     ok('measured: ' + label + ' (switch at ' + bp + 'px; with it off, it stops fitting at ' + (first ? lim + 'px' : 'nothing') + ')', first ? bp > lim && bp - lim <= 24 : bp <= 24 + (FROM - 32), why);
     await q.close();
   }
+  await b.close();
+};
+
+// the sweep for `tools`, in the order given; `more` adds what reads the whole sweep's Re-size and Watermark rows (the arrangements) and the subtitles, read right after it
+exports.sweep = async (tools, more) => {
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1000, height: 900 } }); p.setDefaultTimeout(60000); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(URL); await p.setInputFiles('#pdfIn', FX + '/score.pdf'); await p.waitForFunction(() => S.pdf); await p.waitForTimeout(900);
+  await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(700);
+  const rows = {};
+  for (let w = TO; w >= FROM; w -= STEP) {
+    await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(160);
+    for (const t of tools) {
+      await p.evaluate(n => peTool(n), t); await p.waitForFunction(n => (e => e && getComputedStyle(e).opacity === '1')(document.querySelector('.pe-tv[data-tool=' + n + ']:not([hidden]):not(.sliding)')), t); await p.waitForTimeout(60);
+      const r = await p.evaluate(look); (rows[t] = rows[t] || []).push({ w, ...r });
+    }
+  }
   // the widest width from which a tool stays without faults all the way down, and what changes along the way
-  for (const t of TOOLS) {
+  for (const t of tools) {
     const rs = rows[t], firstBad = rs.find(r => r.bad.length);
     ok(t + ': nothing is cut or covered from ' + TO + 'px down to ' + FROM + 'px', !firstBad, firstBad ? 'first fault at ' + firstBad.w + 'px: ' + firstBad.bad.slice(0, 4).join('; ') : '');
   }
+  if (more) {
   const hold = (key, f) => { let was = null; const out = []; for (const r of rows.resize.concat([])) { const v = f(r); if (v !== was) { out.push(r.w + 'px: ' + v); was = v; } } ok('arrangement: ' + key, true, out.join(' | ')); };
   hold('tool list', r => r.rail); hold('Re-size sizes per row', r => r.rzPerRow); hold('Re-size Page shape beside the sizes', r => r.rzBeside); for (const r of rows.wm.slice(0, 1)) void r;
   { let was = null; const out = []; for (const r of rows.wm) if (r.wmCols !== was) { out.push(r.w + 'px: ' + r.wmCols + ' column(s)'); was = r.wmCols; } ok('arrangement: Watermark cards', true, out.join(' | ')); }
-  if (process.env.SHOW) for (const t of TOOLS) for (const r of rows[t]) ok(t + ' ' + r.w + ' (dialog ' + r.dlg + ')', !r.bad.length, r.rail + ' cards ' + r.rzw + ' o4 ' + r.o4 + ' shape ' + r.sh + ' ' + r.bad.join('; '));
+  }
+  if (process.env.SHOW) for (const t of tools) for (const r of rows[t]) ok(t + ' ' + r.w + ' (dialog ' + r.dlg + ')', !r.bad.length, r.rail + ' cards ' + r.rzw + ' o4 ' + r.o4 + ' shape ' + r.sh + ' ' + r.bad.join('; '));
+  // read right after the sweep, with Watermark the last tool on show, as when one check swept every tool
   // the subtitles give way at the Audio Editor's narrow width (the dialog 488px and under), and show above it; Crop's second card holds Margin at its left and Keep frame at its right edge
-  { const sub = () => p.evaluate(() => { const v = e => !!e && getComputedStyle(e).display !== 'none'; peTool('crop'); const g = document.querySelector('#pdfDlg .pe-cmode').getBoundingClientRect(), m = document.querySelector('#peCropPadF').getBoundingClientRect(), k = document.querySelector('#peCropSameF').getBoundingClientRect(), r = document.querySelector('#peViewCrop .pe-card-crop').getBoundingClientRect();
+  if (more) { const sub = () => p.evaluate(() => { const v = e => !!e && getComputedStyle(e).display !== 'none'; peTool('crop'); const g = document.querySelector('#pdfDlg .pe-cmode').getBoundingClientRect(), m = document.querySelector('#peCropPadF').getBoundingClientRect(), k = document.querySelector('#peCropSameF').getBoundingClientRect(), r = document.querySelector('#peViewCrop .pe-card-crop').getBoundingClientRect();
       return { lead: v(document.querySelector('#peLead')), sub: v(document.querySelector('#peViewCrop .pe-sub')), gap: Math.round(m.left - r.left), keepRight: Math.round(r.right - k.right), ct: Math.round(document.querySelector('#pdfDlg .dlg').getBoundingClientRect().width) }; });
     await p.setViewportSize({ width: 1000, height: 900 }); await p.waitForTimeout(400); const wide = await sub();
     await p.setViewportSize({ width: 440, height: 900 }); await p.waitForTimeout(400); const narrow = await sub();
@@ -107,4 +116,4 @@ const look = () => {
     ok('Crop: Margin sits at the left of its card and Keep frame is at the right edge', wide.gap > 0 && wide.gap <= 40 && wide.keepRight <= 24, JSON.stringify(wide)); }
   ok('no page errors', !errs.length, errs.join(' | ').slice(0, 200));
   await b.close();
-})();
+};
