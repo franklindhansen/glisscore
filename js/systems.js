@@ -6,14 +6,14 @@ const SYS_W = 1600;          // the width a page is drawn at for this: staff lin
 
 /* The whole measurement, with no outside names, so the same text can run in a worker.
    ink: 1 where the page is dark (w by h); deg: the page's tilt, taken out for the measuring only (the page itself is never changed);
-   reg: [x0, y0, x1, y1], the music's box in dots. Returns the systems top to bottom as fractions of the page.
+   reg: [x0, y0, x1, y1], the music's box in dots; diag: when set, the result also carries `diag` (why staves joined or split, and what stopped each system's reach; only checks ask). Returns the systems top to bottom as fractions of the page.
    1. Staff lines are the long horizontal runs of ink, grouped by row into lines.
    2. Five lines evenly spaced are a staff (one line missing in a dropout is filled in).
    3. Staves joined by an unbroken vertical stroke (a bar line) belong to one system.
    4. A system reaches up and down to the music attached to it, and stops at the blank space between it and its neighbor.
    5. Its left and right edges are its staves' line ends, reaching out only over ink attached to them (a brace, a bracket, a bar line), so a name, a page number, a margin note, or a scan shadow never moves them;
       an edge far from the page's other systems, with plain staff ends that are not, goes back to the staff ends. */
-function sysDetectCore(ink, w, h, deg, reg) {
+function sysDetectCore(ink, w, h, deg, reg, diag) {
   const X0 = Math.max(0, Math.floor(reg[0])), Y0 = Math.max(0, Math.floor(reg[1])), X1 = Math.min(w, Math.ceil(reg[2])), Y1 = Math.min(h, Math.ceil(reg[3])), W = X1 - X0;
   const none = { systems: [], staves: 0, d: 0 };
   if (W < 40 || Y1 - Y0 < 40) return none;
@@ -98,11 +98,20 @@ function sysDetectCore(ink, w, h, deg, reg) {
   staves.length = 0; staves2.forEach(q => staves.push(q));
   if (!staves.length) return none;
   // 3. staves joined by a bar line are one system
+  const pairs = [];
   const joined = (a, b) => {
-    const x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), ya = Math.round(a.bot) + 1, yb = Math.round(b.top) - 1, n = yb - ya + 1;
-    if (n < 2 || x1 - x0 < 20 || n > 14 * Math.max(a.d, b.d)) return false;
-    for (let x = x0; x < x1; x++) { let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; } if (c >= n * 0.93) return true; }
-    return false;
+    const x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), ya = Math.round(a.bot) + 1, yb = Math.round(b.top) - 1, n = yb - ya + 1, dd = Math.max(a.d, b.d);
+    const rec = diag ? { gap: Math.round(n / dd * 100) / 100, best: 0, bestX: -1, rule: '' } : null; if (rec) pairs.push(rec);
+    if (n < 2 || x1 - x0 < 20) { if (rec) rec.rule = 'split: no room between'; return false; }
+    const wide = n > 14 * dd; if (wide && !rec) return false;
+    let hit = false;
+    for (let x = x0; x < x1; x++) {
+      let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; }
+      if (c >= n * 0.93) { hit = true; if (!rec) return true; }
+      if (rec && c / n > rec.best) { rec.best = Math.round(c / n * 1000) / 1000; rec.bestX = x / w; }
+    }
+    if (rec) { let lb = 0, lx = -1; for (let x = Math.max(X0 + 1, Math.round(Math.min(a.x0, b.x0) - dd)); x < x0; x++) { let c = 0; for (let y = ya; y <= yb; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; } if (c / n > lb) { lb = c / n; lx = x; } } rec.startBest = Math.round(lb * 1000) / 1000; rec.startX = lx / w; rec.rule = wide ? 'split: gap over 14 staff spaces (' + (hit ? 'a column would reach 93%' : 'no column reaches 93%') + ')' : hit ? 'joined: a column inside the shared width' : 'split: no column inside the shared width reaches 93%'; }
+    return hit && !wide;
   };
   const groups = [[staves[0]]];
   for (let k = 1; k < staves.length; k++) { if (joined(staves[k - 1], staves[k])) groups[groups.length - 1].push(staves[k]); else groups.push([staves[k]]); }
@@ -157,14 +166,17 @@ function sysDetectCore(ink, w, h, deg, reg) {
     let m = lo; for (let y = lo; y <= hi; y++) if (rc[y] < rc[m]) m = y; return m;
   };
   const sys = groups.map(g => ({ top: g[0].top, bot: g[g.length - 1].bot, d: g.reduce((t, q) => t + q.d, 0) / g.length }));
-  const out = [];
+  const out = [], reachD = [];
   sys.forEach((s, k) => {
     const d = s.d, reach = Math.round(6 * d), need = Math.max(3, Math.round(2.2 * d)), pad = Math.round(0.4 * d);
     const limUp = Math.max(k ? valley(sys[k - 1].bot, s.top, d) : Y0, Math.round(s.top - reach)), limDn = Math.min(k < sys.length - 1 ? valley(s.bot, sys[k + 1].top, d) : Y1 - 1, Math.round(s.bot + reach));
-    let up = Math.round(s.top), run = 0;
-    for (let y = Math.round(s.top) - 1; y >= limUp; y--) { if (rc[y] > blank) { up = y; run = 0; } else if (++run >= need) break; }
+    let up = Math.round(s.top), run = 0, stopUp = 'reach limit', stopDn = 'reach limit';
+    for (let y = Math.round(s.top) - 1; y >= limUp; y--) { if (rc[y] > blank) { up = y; run = 0; } else if (++run >= need) { stopUp = 'blank rows'; break; } }
+    if (stopUp === 'reach limit' && k && limUp === valley(sys[k - 1].bot, s.top, d) && limUp >= Math.round(s.top - reach)) stopUp = 'valley';
     let dn = Math.round(s.bot); run = 0;
-    for (let y = Math.round(s.bot) + 1; y <= limDn; y++) { if (rc[y] > blank) { dn = y; run = 0; } else if (++run >= need) break; }
+    for (let y = Math.round(s.bot) + 1; y <= limDn; y++) { if (rc[y] > blank) { dn = y; run = 0; } else if (++run >= need) { stopDn = 'blank rows'; break; } }
+    if (stopDn === 'reach limit' && k < sys.length - 1 && limDn === valley(s.bot, sys[k + 1].top, d) && limDn <= Math.round(s.bot + reach)) stopDn = 'valley';
+    if (diag) reachD.push({ limUp: limUp / h, limDn: (limDn + 1) / h, stopUp, stopDn });
     const top = Math.max(limUp, up - pad), bot = Math.min(limDn, dn + pad);
     // 5. its left and right edges: the staves' own line ends, reaching out only over ink attached to them (see reachOf)
     const g = groups[k]; reachOf(g); let left = Infinity, right = -Infinity;
@@ -181,12 +193,14 @@ function sysDetectCore(ink, w, h, deg, reg) {
     });
   }
   const stv = []; groups.forEach((g, k) => g.forEach(q => stv.push({ k, top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, e0: q.e0 / w, e1: (q.e1 + 1) / w })));          // the staves of the systems kept, in the same frame as the systems (k: which system)
-  return { systems: out, staves: staves.length, d: sys.reduce((t, q) => t + q.d, 0) / sys.length, stv };
+  const res = { systems: out, staves: staves.length, d: sys.reduce((t, q) => t + q.d, 0) / sys.length, stv };
+  if (diag) res.diag = { staves: staves.map(q => ({ top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, d: q.d })), pairs, systems: reachD };
+  return res;
 }
 
 /* The whole measuring of one page, for a worker (it runs there with no outside names; the page's own thread draws the page and reads its pixels, nothing more).
    rgba: the page's pixels; k: how dark a dot must be, against the paper, to count as ink. The grey, the paper, the threshold, the music's box, the tilt, and the finder are the same steps the page's own thread took before. */
-function sysMeasure(rgba, w, h, k) {
+function sysMeasure(rgba, w, h, k, diag) {
   const px = new Uint8ClampedArray(rgba), g = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
   const hist = new Uint32Array(256); for (let i = 0; i < g.length; i++) hist[g[i]]++;
@@ -194,7 +208,7 @@ function sysMeasure(rgba, w, h, k) {
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
   const sc = { w, h, ink, n }, reg = peInkBox(sc, 0);
   if (!reg) return { systems: [], staves: 0, d: 0, tilt: 0, bare: true };
-  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, tilt, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h]);
+  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, tilt, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag);
   m.tilt = tilt; return m;
 }
 
@@ -422,6 +436,11 @@ function sysFromList(list) {
 }
 /* the pages were rebuilt (an edit, a new score): what was found no longer lines up */
 function sysFresh() { const g = S.pdf ? S.pdf.gen || 0 : -1; if (SYS.gen !== g) { SYS.stop(); SYS.byPage.clear(); SYS.scan.clear(); SYS.hand.clear(); SYS.rev++; SYS.gen = g; } sysSync(); }
+/* why a page's staves joined or split, and what stopped each system's reach: a fresh measuring on this thread with the diagnostic on (nothing is kept; only checks use it) */
+async function sysDiagnose(idx) {
+  const slot = S.pdf.slots[idx], sc = await peScan(slot.src, SYS_W, null, 0.85, false, true);
+  return sysMeasure(sc.rgba, sc.w, sc.h, 0.85, true);
+}
 /* one page: its systems as fractions of the page ({ systems, tilt, staves }), found once and kept */
 async function sysDetectPage(idx, lane) {
   sysFresh();
