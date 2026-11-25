@@ -771,7 +771,7 @@ function aeSeamScroll(t0) {
 }
 function aeSeamEnd() {
   const s = AE.sdrag; clearTimeout(s.swapT); cancelAnimationFrame(s.raf);
-  if (!s.moved) { AE.sdrag = null; AE.undo.pop(); aeRefresh(); aeAnim(); return; }
+  if (!s.moved) { AE.sdrag = null; AE.undo.pop(); aeRefresh(); aeAnim(); swapPlayAgain(); return; }
   if (s.side === 'S' && !s.dbl) aeSeamMove(s.parts, s);          // the start edge lands now
   AE.sdrag = null; audioSwap(aeSeamOf(AE.d).parts, true);
   if (AE.zoom && s.side === 'S' && !s.dbl) { const dsec = -(s.mark - s.head0) / s.rate; AE.zoom = { lo: s.lo + dsec, hi: s.hi + dsec }; hsSnap('ae-rlo', AE.zoom.lo); hsSnap('ae-rhi', AE.zoom.hi); }          // the music after a start edge stays still, and the handle stays under the pointer
@@ -786,7 +786,7 @@ function aeSeamGrab(sg, x) {
 /* the part edges on the waveform (the shared handle painter, as the timeline's): the start at the block's start, the end at its end, space included */
 const aeSeamGrips = () => seamEdges().map(e => Object.assign({ x: aeX(e.t) }, e));
 function aeHitSeam(x, y, Hc) {
-  if (!S.audio || !S.audio.plan || y < AE_RULER || y > Hc) return null; let best = null, bd = TL_BAR.zone;
+  if (!S.audio || !S.audio.plan || y < AE_RULER || y > Hc) return null; let best = null, bd = tlZone();
   for (const g of aeSeamGrips()) { const off = Math.abs(x - g.x), side = g.side === 'E' ? x <= g.x + 2 : x >= g.x - 2; if (off <= bd && side && (!best || off < bd || (g.side === 'E') === (x < g.x))) { bd = off; best = g; } }
   return best;
 }
@@ -811,18 +811,18 @@ function aeSeams(c, Hc, C) {
   for (const g of grips) {
     if (g.x < -14 || g.x > AE.cw + 14) continue; const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!AE.hoverSeam && AE.hoverSeam.k === g.k && AE.hoverSeam.side === g.side), sc = hsGet('ae-edge-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1);
     if (hot || sc > 1.001) tlEdgeBar(c, Math.round(g.x), g.side === 'S' ? 1 : -1, top, Hc, sc);
-    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), top + cvNum('--gap-label'), txt, AE.cw); }
+    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), Hc - tlTagH() - cvNum('--gap-tight'), txt, AE.cw); }          // at the waveform's foot, under every part's label
   }
 }
 /* dragging the handles (staying inside the audio, with a snap at its ends) */
 function aeHit(x) { const d = AE.d, xs = aeX(d.vStart), xe = aeX(aeEnd(d)); if (x >= xs - 10 && x <= xs + 14) return 'start'; if (x >= xe - 14 && x <= xe + 10) return 'end'; return null; }
 function aeBindCanvas() {
   const cv = $('#aeCanvas');
-  const pt = e => { const r = cv.getBoundingClientRect(); return e.clientX - r.left; };
+  const pt = e => { if (e.pointerType) TL.touch = e.pointerType !== 'mouse'; const r = cv.getBoundingClientRect(); return e.clientX - r.left; };
   const barDrag = e => { const [flo, fhi] = aeFull(), r = AE.zoom; if (!r) return; const span = r.hi - r.lo, t = flo + (pt(e) - AE_PAD) / (aeW() - 2 * AE_PAD) * (fhi - flo); aeZoomSet(t - span / 2, t + span / 2, true); };
   cv.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !AE.d) return; if (AE.zoom && e.clientY - cv.getBoundingClientRect().top > aeHc() - 12 && e.clientY - cv.getBoundingClientRect().top < aeHc()) { cv.setPointerCapture(e.pointerId); AE.zdrag = true; barDrag(e); return; }
-    const w = aeHit(pt(e)), sg = !w ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null;
+    const sg = aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()), w = !sg ? aeHit(pt(e)) : null;          // inside the waveform a part's edge wins over the video's marker beside it; the marker is grabbed by its tab in the ruler
     if (sg) {          // a seam's grip: moves the edge of the part it belongs to, inside the draft
       cv.setPointerCapture(e.pointerId); aeSeamGrab(sg, pt(e)); aeAnim(); return;
     }
@@ -838,7 +838,7 @@ function aeBindCanvas() {
     if (SP.drag) { const dr = SP.drag; dr.x = x; dr.y = AE.mxy.y; if (!dr.moved && Math.hypot(dr.x - dr.x0, dr.y - dr.y0) >= DRAG_PX) dr.moved = true; aeAnim(); return; }
     if (AE.nsDrag) { const nd = AE.nsDrag; if (!nd.moved && Math.abs(x - nd.x0) < DRAG_PX) return; nd.moved = true; const t = clamp(aeT(x), 0, L); AE.nsel = { a: Math.min(nd.t0, t), b: Math.max(nd.t0, t) }; AE.nsBy = 'hand'; aeNrPanel(); aeDraw(); aeAnim(); return; }
     if (AE.scrub) { aeSeek(aeT(x)); return; }
-    if (!dr) { const h = aeHit(x), sh = !h ? aeHitSeam(x, AE.mxy.y, aeHc()) : null; if ((sh ? sh.k + sh.side : '') !== (AE.hoverSeam ? AE.hoverSeam.k + AE.hoverSeam.side : '')) { AE.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; aeAnim(); } if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h || sh ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
+    if (!dr) { const sh = aeHitSeam(x, AE.mxy.y, aeHc()), h = !sh ? aeHit(x) : null; if ((sh ? sh.k + sh.side : '') !== (AE.hoverSeam ? AE.hoverSeam.k + AE.hoverSeam.side : '')) { AE.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; aeAnim(); } if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h || sh ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
     let t = aeT(x) + dr.dx; const d = AE.d, st = Math.max(0, d.vStart), en = Math.min(aeEnd(d), L);
     const stop = aeTrimStop(dr.which, t, d); t = stop.t; if (stop.turn) { if (!dr.said) { dr.said = true; aeTrimSaid(dr.which, stop); } else { clearTimeout(AE.stopT); AE.stopT = setTimeout(aeStopClear, AE_NOTE_MS); } }
     if (dr.which === 'start') { t = clamp(t, 0, en - 1); if (Math.abs(aeX(t) - aeX(0)) <= 8) t = 0; if (t !== d.vStart) { d.vStart = t; dr.moved = true; } }
@@ -858,7 +858,7 @@ function aeBindCanvas() {
   window.addEventListener('gesturechange', e => { if ($('#audioDlg').hidden || !AE.d) return; e.preventDefault(); aeZoomBy(e.scale / gScale, AE.pos, true); gScale = e.scale; });
   cv.addEventListener('dblclick', e => {         // double-click a handle: back to the audio's own start or end; double-click a part's edge: back at full length
     if (!AE.d) return;
-    { const sg = !aeHit(pt(e)) ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null; if (sg) { const parts = seamHome(S.audio.parts, S.audio.plan, sg.k, sg.side); if (parts) { aeSeamGrab(sg, pt(e)); AE.sdrag.dbl = true; aeSeamMove(parts); aeSeamEnd(); } return; } }
+    { const sg = aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()); if (sg) { const parts = seamHome(S.audio.parts, S.audio.plan, sg.k, sg.side); if (parts) { aeSeamGrab(sg, pt(e)); AE.sdrag.dbl = true; aeSeamMove(parts); aeSeamEnd(); } return; } }
     const w = aeHit(pt(e)); if (!w) return; const d = AE.d;
     if (w === 'start' ? d.vStart === 0 : d.vEndSet == null) return; aePush(); if (w === 'start') d.vStart = 0; else d.vEndSet = null; aeRefresh();
   });

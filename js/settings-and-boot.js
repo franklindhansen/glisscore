@@ -344,6 +344,7 @@ function boot() {
   /* A resize wipes the timeline's canvas, so it is painted again in the same frame, before the browser shows it (a redraw left for the next frame showed one blank frame, a flash). */
   new ResizeObserver(() => { layoutStage(); layoutTimeline(); drawTimeline(); }).observe($('#stageWrap'));
   new ResizeObserver(() => document.querySelector('.app').style.setProperty('--fs-trh', $('#transport').offsetHeight + 'px')).observe($('#transport'));          // full screen: the zoom strip rides above the play bar
+  new ResizeObserver(tlBarFit).observe(document.querySelector('.timeline')); tlBarFit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(tlBarFit);          // the header's words and buttons are measured, so it is fitted again when the fonts arrive
   new ResizeObserver(() => { const sc = TL.scroller; if (Math.max(200, sc.clientWidth) === TL.vw && Math.max(150, sc.clientHeight) === TL.h) return; layoutTimeline(); drawTimeline(); }).observe(TL.scroller);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
   new MutationObserver(readColors).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -402,7 +403,7 @@ function boot() {
   const zoomAnchor = () => { const x = t2x(S.time); return x >= 0 && x <= TL.vw ? x : TL.vw / 2; };
   let zoomAnim = 0;
   function zoomTo(target, anchorX) {
-    target = clamp(target, 1, 400); cancelAnimationFrame(zoomAnim);
+    target = clamp(target, TL_ZOOM.min, TL_ZOOM.max); cancelAnimationFrame(zoomAnim);
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { setZoom(target, anchorX); return; }
     const from = S.pxPerSec, t0 = performance.now(), D = 240;
     (function step(now) { const k = clamp((now - t0) / D, 0, 1), e = 1 - Math.pow(1 - k, 3); setZoom(Math.exp(Math.log(from) + (Math.log(target) - Math.log(from)) * e), anchorX); if (k < 1) zoomAnim = requestAnimationFrame(step); })(t0);

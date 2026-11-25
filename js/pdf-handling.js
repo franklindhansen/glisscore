@@ -240,15 +240,15 @@ const audSnap = () => { const o = { fx: fxClone(S.set.fx), bp: Object.assign({},
 const snap = () => ({ lay: S.set.pageLayout, set: outSet(), turns: S.turns.slice(), edited: S.turnsEdited, ph: S.ph.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, pdf: S.pdf ? recipeOf() : null, aud: audSnap(), parts: S.set.parts.map(q => Object.assign({}, q)), key: S.set.audioKey, sys: S.pdf ? sysSnap() : null, sp: S.pdf && sysOn() ? sysStops(S.spreads) : null });
 function applySnap(h) { HB.quiet = true; try { applySnapIn(h); } finally { HB.quiet = false; hsClose(); } }
 function applySnapIn(h) {
-  let struct = false;
+  let struct = false, moved = null;          // moved: where the step put the playhead, when it did
   if (h.set) { const set = Object.assign({}, h.set, { fadeShape: aeShape(h.set.fadeShape) }), ch = Object.keys(set).filter(k => set[k] !== S.set[k]); if (ch.length) { ch.forEach(k => { S.set[k] = set[k]; }); struct = ch.some(k => HS_STRUCT.includes(k)); saveSettings(); stageDirty = true; TL.staticDirty = true; TL.overlayDirty = true; syncControls(); layoutStage(); } }
-  const layChanged = !!h.lay && h.lay !== S.set.pageLayout; if (layChanged) { S.set.pageLayout = h.lay; saveSettings(); syncPageLayout(true); syncFirstAlone(); if (S.pdf) { S.spreads = buildSpreads(); S.time = S.vStart; } }
+  const layChanged = !!h.lay && h.lay !== S.set.pageLayout; if (layChanged) { S.set.pageLayout = h.lay; saveSettings(); syncPageLayout(true); syncFirstAlone(); if (S.pdf) { S.spreads = buildSpreads(); S.time = moved = S.vStart; } }
   if (h.aud) { AE_SET.forEach(k => { S.set[k] = h.aud[k]; }); S.set.audioFadeShape = aeShape(S.set.audioFadeShape); S.set.fx = fxClone(h.aud.fx); S.set.bp = Object.assign({}, h.aud.bp); saveSettings(); stageDirty = true; fxGet(soundSet().fx).then(() => { stageDirty = true; }, () => {}); } S.turns = h.turns.slice(); S.turnsEdited = h.edited; S.ph = h.ph ? h.ph.slice() : new Array(h.turns.length).fill(false); if (h.vStart !== undefined) { S.vStart = h.vStart; S.vEndSet = h.vEndSet; } if (h.creditsEnd !== undefined) S.creditsEnd = h.creditsEnd;
   if (h.key !== undefined && h.parts && S.audio && S.audio.srcs && h.parts.every(q => S.audio.srcs.some(x => x.k === q.k))) S.set.audioKey = h.key;          // and which files the Audio Editor's changes belong to (a part added or taken out changed it)
-  if (h.parts && S.audio && S.audio.srcs && !partsSame(h.parts, S.set.parts)) audioSwap(h.parts);          // the parts come back too: the audio is built again from them
+  if (h.parts && S.audio && S.audio.srcs && !partsSame(h.parts, S.set.parts)) { S.set.parts = h.parts.map(q => Object.assign({}, q)); saveSettings(); audioSwap(h.parts); if (moved != null && SWAP_RESUME != null) SWAP_RESUME = moved; }          // the parts come back at once (the saved list too), and the audio is built again from them
   SYS.hold = null;          // the turns come from this step; a page that is found again because of it holds them afresh
   if (h.pdf && S.pdf && recipeSig(h.pdf) !== recipeSig(recipeOf())) { if (h.sp && sysOn()) S.spreads = h.sp; setRecipe(h.pdf); S.spreads = buildSpreads(); setChips(); }       // the pages come back too
-  if (struct && !layChanged && S.pdf) { S.spreads = buildSpreads(); S.time = S.vStart; }
+  if (struct && !layChanged && S.pdf) { S.spreads = buildSpreads(); S.time = moved = S.vStart; }
   const sysCh = !!h.sys && !!S.pdf && sysRestore(h.sys); if (sysCh && !layChanged && !struct && sysOn()) S.spreads = buildSpreads();          // the hand marks come back too
   if (sysOn() && SYS.hold) sysHoldApply();          // pages found again after an undo: their turns come back with them
   reconcileTurns(); if ((layChanged || struct || sysCh) && S.pdf) afterStructureChange(); }
