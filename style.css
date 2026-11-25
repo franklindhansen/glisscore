@@ -997,7 +997,7 @@ input.switch:checked:not(:disabled):active::before{transform:translateX(11px)}
 .tl-bar.tl-ico .hist-wrap .hw{display:none}
 .tl-bar.tl-ico .hist-wrap .hi{display:block;width:var(--icon-m);height:var(--icon-m)}
 .tl-bar.tl-ico .hist-wrap>.btn{padding:0 var(--gap-tight)}
-.tl-bar.tl-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . zm" "trn trn trn his";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
+.tl-bar.tl-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . his" "trn trn trn zm";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
 .tl-bar.tl-rows h2{grid-area:ttl}
 .tl-bar.tl-rows .tl-info{grid-area:inf;margin:0}
 .tl-bar.tl-rows .hist-wrap{grid-area:his;justify-self:end}

@@ -32,7 +32,7 @@ const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + n
     ok(tag + ': nothing in the timeline bar overlaps', !clash.length, clash.join(' '));
     ok(tag + ': the bar stays inside the screen', keys.every(k => t[k].l >= -0.5 && t[k].r <= w + 0.5));
     if (w > 320) {
-      ok(tag + ': row 1 holds Timeline, (i), and the zoom; row 2 the turn tools and history', Math.abs(t.ttl.t - t.zm.t) < 14 && t.trn.t > t.ttl.b - 1 && Math.abs(t.trn.t - t.his.t) < 6, JSON.stringify([t.ttl.t, t.zm.t, t.trn.t, t.his.t].map(Math.round)));
+      ok(tag + ': row 1 holds Timeline, (i), and history; row 2 the turn tools and the zoom', Math.abs(t.ttl.t - t.his.t) < 14 && t.trn.t > t.ttl.b - 1 && Math.abs(t.trn.t - t.zm.t) < 6, JSON.stringify([t.ttl.t, t.his.t, t.trn.t, t.zm.t].map(Math.round)));
       ok(tag + ': history icons at the right edge, turn tools at the left', t.bar.r - t.his.r < 20 && t.trn.l - t.bar.l < 20);
       ok(tag + ': the bar is 86px or less', t.bar.h <= 86.5, t.bar.h + '');
     } else {
