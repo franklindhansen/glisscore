@@ -852,6 +852,7 @@ function readColors() {
 /* The timeline's x axis: audio time, with a little empty room at both ends where the video's start and end handles can be
    dragged outward. While a handle is being dragged the axis is frozen, so the handle follows the pointer. */
 const TL_ROOM = 36;
+const TL_ZOOM = { min: 0.02, max: 400 };          // pixels per second: the buttons, the slider, a pinch, the keys, and Fit all stop here (the floor lets Fit show a long piece in a narrow window)
 const TL_PAD = 8, TL_TXT = 31;          // a page block: the same space above its picture and below its time line, and the height of the two text lines with the space between (6 + 15 + 10)
 const tlLo = () => TL.drag && (TL.drag.kind === 'trim' || TL.drag.kind === 'seam') ? TL.drag.lo : TL.hold ? Math.min(TL.hold.lo, Math.min(S.vStart, 0)) : Math.min(S.vStart, 0);
 const tlHi = () => TL.drag && TL.drag.kind === 'seam' ? Math.max(TL.drag.hi, vEnd(), S.audio ? S.audio.duration : 0) : TL.drag && TL.drag.kind === 'trim' ? TL.drag.hi : TL.hold ? Math.max(TL.hold.hi, vEnd(), S.audio ? S.audio.duration : 0) : Math.max(vEnd(), S.audio ? S.audio.duration : 0);
@@ -861,8 +862,19 @@ const x2t = x => (x + TL.scroller.scrollLeft - TL_ROOM) / S.pxPerSec + tlLo();
 /* Fit shows the video, bracket to bracket (the axis still holds the whole audio, so the rest is a scroll away). A dragged bracket holds the span it started from. */
 const fitLo = () => TL.drag && TL.drag.kind === 'trim' ? TL.drag.fitLo : S.vStart;
 const fitHi = () => TL.drag && TL.drag.kind === 'trim' ? TL.drag.fitHi : vEnd();
-const fitPps = () => clamp((TL.vw - 2 * TL_ROOM) / Math.max(1, fitHi() - fitLo()), 1, 400);
+const fitPps = () => clamp((TL.vw - 2 * TL_ROOM) / Math.max(1, fitHi() - fitLo()), TL_ZOOM.min, TL_ZOOM.max);
 const fitScroll = () => { TL.scroller.scrollLeft = Math.max(0, (fitLo() - tlLo()) * S.pxPerSec); };
+/* The timeline's header gives way by measure, never by a fixed width: each step is taken only when the row before it would wrap. First the slider goes (minus, plus, and Fit are one pill), then Undo, Redo, and History become icons,
+   then the bar is a grid of rows. The classes are in style.css (.tl-pill, .tl-ico, .tl-rows); each step keeps what the one before did. */
+const TL_BAR_STEPS = [[], ['tl-pill'], ['tl-pill', 'tl-ico'], ['tl-pill', 'tl-ico', 'tl-rows']];
+function tlBarFit() {
+  const bar = document.querySelector('.tl-bar'); if (!bar || !bar.getClientRects().length) return;
+  const put = n => ['tl-pill', 'tl-ico', 'tl-rows'].forEach(k => bar.classList.toggle(k, TL_BAR_STEPS[n].includes(k)));
+  const wraps = () => { const r = [...bar.children].map(e => e.getBoundingClientRect()).filter(q => q.width > 0); return r.length > 1 && Math.max(...r.map(q => q.top)) >= Math.min(...r.map(q => q.bottom)); };
+  let use = TL_BAR_STEPS.length - 1;
+  for (let n = 0; n < use; n++) { put(n); if (!wraps()) { use = n; break; } }
+  put(use);
+}
 function layoutTimeline() {
   tlGlideStop();
   const sc = TL.scroller, vw = Math.max(200, sc.clientWidth), h = Math.max(150, sc.clientHeight);
@@ -902,13 +914,13 @@ function tlGlide(from) {
     put({ b: Math.exp(Math.log(from.b) + (Math.log(to.b) - Math.log(from.b)) * e), a: from.a + (to.a - from.a) * e }); TL.glideId = requestAnimationFrame(step);
   })(t0);
 }
-function zoomToSlider(pps) { const lo = Math.log(1), hi = Math.log(400); return Math.round(100 * (Math.log(pps) - lo) / (hi - lo)); }
-function sliderToZoom(v) { const lo = Math.log(1), hi = Math.log(400); return Math.exp(lo + (hi - lo) * v / 100); }
+function zoomToSlider(pps) { const lo = Math.log(TL_ZOOM.min), hi = Math.log(TL_ZOOM.max); return Math.round(100 * (Math.log(pps) - lo) / (hi - lo)); }
+function sliderToZoom(v) { const lo = Math.log(TL_ZOOM.min), hi = Math.log(TL_ZOOM.max); return Math.exp(lo + (hi - lo) * v / 100); }
 function setZoom(pps, anchorX, keepFit) {
   tlGlideStop();
   const sc = TL.scroller; if (anchorX == null) anchorX = TL.vw / 2;
   const ta = x2t(anchorX);
-  S.pxPerSec = clamp(pps, 1, 400);
+  S.pxPerSec = clamp(pps, TL_ZOOM.min, TL_ZOOM.max);
   TL.inner.style.width = tlInnerWidth() + 'px';
   sc.scrollLeft = (ta - tlLo()) * S.pxPerSec + TL_ROOM - anchorX;
   $('#zoom').value = zoomToSlider(S.pxPerSec); paintRange($('#zoom'));
@@ -947,8 +959,9 @@ function tlBlock(c, x0, x1, y, h, edge) { roundRect(c, x0 + 1, y, Math.max(2, x1
 /* a page's picture in a block, on dim paper until it is drawn, with the shared thumbnail edge */
 function tlThumb(c, img, x, y, w, h) { if (img) c.drawImage(img, x, y, w, h); else { c.fillStyle = TL.C.paperWait; c.fillRect(x, y, w, h); } c.strokeStyle = TL.C.thumbEdge; c.strokeRect(x + .5, y + .5, w - 1, h - 1); }
 /* a block's two lines: its name, and its time range in video time */
+function tlBlockLabel(c, x, y, lbl) { c.textBaseline = 'top'; c.font = tlFont.label(); c.fillStyle = TL.C.ink; c.fillText(lbl, x, y); }          // a block's name alone, when its lane is too short for the time line too
 function tlBlockText(c, x, y, lbl, a, b) {
-  c.textBaseline = 'top'; c.font = tlFont.label(); c.fillStyle = TL.C.ink; c.fillText(lbl, x, y);
+  tlBlockLabel(c, x, y, lbl);
   c.font = tlFont.time(); c.fillStyle = TL.C.muted; c.fillText(fmt(a - tlVS()) + ' – ' + fmt(b - tlVS()), x, y + TL_TIME_DY);
 }
 /* the words on an empty lane */
@@ -972,7 +985,7 @@ function tlGrip(c, x, dir, sc, hot, bottom) {
 }
 /* A part's edge handle (its start and its end), on the audio lane and on the Audio Editor's waveform: a slim rounded bar in the accent color just inside the block's outer edge, with three dots stacked and centered both ways.
    It shows when pointed at or held, and glows when held. It is not the trim marker's grip (tlGrip). x: the block's edge; dir 1 for a start (the bar after the edge), -1 for an end (before it); top and bot: the lane's own top and bottom. */
-const TL_BAR = { w: 8, inset: 3, dot: 1.4, step: 5, zone: 9.5 };          // the handle's width, its space inside the block's edge and above and below it, a dot's radius, the dots' spacing, and how far from the edge a pointer takes it (px)
+const TL_BAR = { w: 8, inset: 3, dot: 1.4, step: 5, zone: 9.5, get zoneTouch() { return cvNum('--edge-zone-touch'); } };          // the handle's width, its space inside the block's edge and above and below it, a dot's radius, the dots' spacing, and how far from the edge a pointer takes it (px; a finger's reach is the token --edge-zone-touch))
 const TL_SNAP = 6;          // how close (px) an edge, or a trim bracket, sticks to full length or to the audio's own start and end
 const TL_SPACE = { dots: [0.1, 6], line: 2, stripe: 7 };          // space's dotted center line (dash and gap, width), and the gap between the stripes that mark a cut (px)
 function tlEdgeBar(c, x, dir, top, bot, sc) {
@@ -999,7 +1012,12 @@ function tlCutMark(c, x0, x1, y, h) {
 }
 /* a tag: the dark label over the timeline (a marker's name and time, what a grip will do). y: its top (tlTagY gives the usual places) */
 const tlTagH = () => cvNum('--type-caption') + 2 * cvNum('--gap-label');
-const tlTagY = where => where === 'ruler' ? TL.rulerH + cvNum('--gap-label') : TL.trackY - tlTagH() - cvNum('--gap-tight') < TL.rulerH ? TL.trackY + TL.trackH + cvNum('--gap-sub') : TL.trackY - tlTagH() - cvNum('--gap-tight');
+/* an edge's tag sits at the foot of the audio lane, under every part's label; a lane too short for that (the handle's dots would be under it) puts it just above the lane */
+function tlLaneTagY() {
+  const gap = cvNum('--gap-tight'), foot = TL.waveY + TL.waveH - tlTagH() - gap, dots = TL.waveY + TL.waveH / 2 + TL_BAR.step + TL_BAR.dot;
+  return foot > dots + gap ? foot : TL.waveY - tlTagH() - gap;
+}
+const tlTagY = where => where === 'lane' ? tlLaneTagY() : where === 'ruler' ? TL.rulerH + cvNum('--gap-label') : TL.trackY - tlTagH() - cvNum('--gap-tight') < TL.rulerH ? TL.trackY + TL.trackH + cvNum('--gap-sub') : TL.trackY - tlTagH() - cvNum('--gap-tight');
 function tlTag(c, x, y, txt, vw = TL.vw) {          // vw: the width of the canvas it is drawn on (the Audio Editor's waveform has its own)
   const pad = cvNum('--gap-head'), edge = cvNum('--gap-label'), h = tlTagH(); c.font = tlFont.tag(); const w = c.measureText(txt).width + 2 * pad, bx = clamp(x - w / 2, edge, vw - w - edge);
   c.fillStyle = TL.C.ink; roundRect(c, bx, y, w, h, cvNum('--r-sm')); c.fill();
@@ -1152,15 +1170,22 @@ function partLabel(c, j, x0, x1) {
   const text = pre + name; return { x, text, w: c.measureText(text).width };
 }
 /* The audio lane with several files: each part is a block drawn by the page blocks' own painter (tlBlock, tlBlockText), with its name, its time range, and its waveform inside. Sound added beside a part (silence) is empty lane. */
+const TL_WAVE_MIN = 16;          // the least height (px) of waveform worth drawing under a block's words
+/* What a part's block says, by the room its lane has: its label and time range ('full'), its label alone ('label'), or nothing ('none': the waveform takes the whole block). top and bot: where the waveform sits under the words. */
+function partLane() {
+  const { waveY, waveH } = TL, bot = waveY + waveH - TL_PAD / 2, gap = cvNum('--gap-tight'), full = waveY + TL_PAD + TL_TIME_DY + cvNum('--type-note') + gap, short = waveY + TL_PAD + cvNum('--type-caption') + gap;
+  const tier = bot - full >= TL_WAVE_MIN ? 'full' : bot - short >= TL_WAVE_MIN ? 'label' : 'none'; return { tier, top: tier === 'full' ? full : tier === 'label' ? short : waveY, bot };
+}
+const partWords = (x0, x1) => partLane().tier !== 'none' && x1 - x0 > 28;          // is a block's label drawn? One rule for the label and for its × (a block this narrow has no label either)
 function drawParts(c, pk, G, cap, wp, endX) {
-  const { C, vw, waveY, waveH } = TL, txtH = TL_TIME_DY + cvNum('--type-note'), top = waveY + TL_PAD + txtH + cvNum('--gap-tight'), bot = waveY + waveH - TL_PAD / 2, text = bot - top >= 16;          // no room for the words: the waveform takes the whole block
+  const { C, vw, waveY, waveH } = TL, { tier, top, bot } = partLane(), text = tier !== 'none';
   const drag = TL.pm && TL.pm.dragId != null ? TL.pm.dragId : -1, list = audLive().map(q => Object.assign({ id: pmId(q.j) }, q)).sort((p, q) => (p.id === drag) - (q.id === drag));          // the part being dragged is drawn last, over the others
   for (const { it, j, id } of list) {
     const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), sh = id === drag ? TL.pm.dragT - a : pmOff(id), x0 = t2x(a + sh), x1 = t2x(b + sh), r0 = t2x(ra + sh), r1 = t2x(rb + sh); if (b <= a || x1 < -4 || x0 > vw + 4) continue;
     c.save(); tlBlock(c, x0, x1, waveY, waveH, C.line);
     tlSpace(c, x0, r0, waveY, waveH); tlSpace(c, r1, x1, waveY, waveH);          // space before and after the music: sunken, with no words
     c.fillStyle = C.wave; tlWaveCols(c, pk, G, cap, wp, endX, Math.max(x0, r0) + 1, Math.min(x1, r1) - 1, text ? (top + bot) / 2 : waveY + waveH / 2, text ? (bot - top) / 2 - 1 : waveH / 2 - 3, sh);
-    if (text && x1 - x0 > 28) { const L = partLabel(c, j, x0, x1); tlBlockText(c, L.x, waveY + TL_PAD, L.text, a, b); }
+    if (partWords(x0, x1)) { const L = partLabel(c, j, x0, x1); if (tier === 'full') tlBlockText(c, L.x, waveY + TL_PAD, L.text, a, b); else tlBlockLabel(c, L.x, waveY + TL_PAD, L.text); }
     c.restore();
   }
 }
@@ -1381,9 +1406,10 @@ function drawTrimHandles(c) {
 }
 /* The part edges on the audio lane: each live part's start and end, at its block's outer edges (space included). Touching blocks share a line; the side of it the pointer is on picks the edge. Nothing is drawn but the handle under the pointer. */
 const tlEdges = () => seamEdges().map(e => Object.assign({ x: t2x(e.t) }, e));
+const tlZone = () => TL.touch ? TL_BAR.zoneTouch : TL_BAR.zone;          // how far from an edge a press takes it: a finger reaches further than a mouse (the last pointer to touch the timeline or the waveform decides)
 function hitSeam(p) {
   if (!S.audio || !S.audio.plan || p.y < TL.waveY || p.y > TL.waveY + TL.waveH) return null;
-  let best = null, bd = TL_BAR.zone;
+  let best = null, bd = tlZone();
   for (const g of tlEdges()) { const off = Math.abs(p.x - g.x), side = g.side === 'E' ? p.x <= g.x + 2 : p.x >= g.x - 2; if (off <= bd && side && (!best || off < bd || (g.side === 'E') === (p.x < g.x))) { bd = off; best = g; } }          // a touching line holds two: the pointer's side picks one
   return best;
 }
@@ -1437,7 +1463,7 @@ function drawTimeline() {
     tlTag(c, x, tlTagY(), txt);
   }
   { const act = TL.drag && TL.drag.kind === 'seam' ? TL.drag : null, h = act || TL.hoverSeam, g = h && tlEdges().find(q => q.k === h.k && q.side === h.side);          // an edge's cut or space, while it is pointed at or moved (nothing at full length)
-    if (g) { const parts = act && act.side === 'S' && act.moved ? act.parts : S.set.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * S.pxPerSec : 0), tlTagY(), txt); } }
+    if (g) { const parts = act && act.side === 'S' && act.moved ? act.parts : S.set.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * S.pxPerSec : 0), tlTagY('lane'), txt); } }
   const tw = TL.drag && TL.drag.kind === 'trim' ? TL.drag.which : TL.hoverTrim;
   if (tw) {
     const x = t2x(tw === 'start' ? S.vStart : vEnd()), txt = trimText(tw);
@@ -1445,7 +1471,7 @@ function drawTimeline() {
   }
   TL.overlayDirty = false;
 }
-function tlPoint(e) { const r = TL.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+function tlPoint(e) { if (e.pointerType) TL.touch = e.pointerType !== 'mouse'; const r = TL.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 function hitTurn(p) {
   if (sysBusy()) return -1;          // the handles are not drawn while systems are found, so they cannot be grabbed
   if (p.y < TL.trackY - 8 || p.y > TL.trackY + TL.trackH + 8) return -1;
@@ -1652,7 +1678,6 @@ function endDrag(e) {
         TL.inner.style.width = tlInnerWidth() + 'px'; sc.scrollLeft = Math.max(0, sc.scrollLeft + (d.lo - tlLo()) * S.pxPerSec);
         onTrimChanged(); if (from) tlGlide(from);          // the axis can shrink under a view scrolled to its end, which would jump: it glides like Fit does
       }
-      toast(trimText(d.which) + '.');
     }
   }
   TL.staticDirty = true; TL.overlayDirty = true;
@@ -1781,7 +1806,7 @@ function partXPlace() {
   if (!it || !(it.len > 0)) { if (!PART_X.hidden) PART_X.hidden = true; return; }
   const [a, b] = audPartBlock(it), x0 = t2x(a), x1 = Math.min(t2x(b), TL.vw), r = cvNum('--erase-x'), gap = cvNum('--gap-tight'), c = TL.ctx;          // just after the label, centered on its line (on the height of its figures, which every label starts with)
   c.save(); c.textBaseline = 'top'; const L = partLabel(c, j, x0, x1), m = c.measureText('0'), cx = L.x + L.w + gap + r / 2, cy = TL.waveY + TL_PAD + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2; c.restore();
-  if (cx + r / 2 > x1 - cvNum('--gap-head') / 2 || TL.waveH < TL_PAD + TL_TIME_DY + r) { if (!PART_X.hidden) PART_X.hidden = true; return; }
+  if (cx + r / 2 > x1 - cvNum('--gap-head') / 2 || !partWords(x0, t2x(b))) { if (!PART_X.hidden) PART_X.hidden = true; return; }          // only beside a label that is drawn
   const name = S.audio.parts[j].n, tip = tx('aud.part.x'), aria = tx('aud.part.x.aria', { name: fileBase(name) });
   if (PART_X.title !== tip) PART_X.title = tip; if (PART_X.getAttribute('aria-label') !== aria) PART_X.setAttribute('aria-label', aria);
   PART_X.hidden = false; PART_X.style.transform = 'translate(' + (cx + TL.scroller.scrollLeft).toFixed(1) + 'px,' + cy.toFixed(1) + 'px)';

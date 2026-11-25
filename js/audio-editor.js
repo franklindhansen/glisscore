@@ -786,7 +786,7 @@ function aeSeamGrab(sg, x) {
 /* the part edges on the waveform (the shared handle painter, as the timeline's): the start at the block's start, the end at its end, space included */
 const aeSeamGrips = () => seamEdges().map(e => Object.assign({ x: aeX(e.t) }, e));
 function aeHitSeam(x, y, Hc) {
-  if (!S.audio || !S.audio.plan || y < AE_RULER || y > Hc) return null; let best = null, bd = TL_BAR.zone;
+  if (!S.audio || !S.audio.plan || y < AE_RULER || y > Hc) return null; let best = null, bd = tlZone();
   for (const g of aeSeamGrips()) { const off = Math.abs(x - g.x), side = g.side === 'E' ? x <= g.x + 2 : x >= g.x - 2; if (off <= bd && side && (!best || off < bd || (g.side === 'E') === (x < g.x))) { bd = off; best = g; } }
   return best;
 }
@@ -811,14 +811,14 @@ function aeSeams(c, Hc, C) {
   for (const g of grips) {
     if (g.x < -14 || g.x > AE.cw + 14) continue; const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!AE.hoverSeam && AE.hoverSeam.k === g.k && AE.hoverSeam.side === g.side), sc = hsGet('ae-edge-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1);
     if (hot || sc > 1.001) tlEdgeBar(c, Math.round(g.x), g.side === 'S' ? 1 : -1, top, Hc, sc);
-    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), top + cvNum('--gap-label'), txt, AE.cw); }
+    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), Hc - tlTagH() - cvNum('--gap-tight'), txt, AE.cw); }          // at the waveform's foot, under every part's label
   }
 }
 /* dragging the handles (staying inside the audio, with a snap at its ends) */
 function aeHit(x) { const d = AE.d, xs = aeX(d.vStart), xe = aeX(aeEnd(d)); if (x >= xs - 10 && x <= xs + 14) return 'start'; if (x >= xe - 14 && x <= xe + 10) return 'end'; return null; }
 function aeBindCanvas() {
   const cv = $('#aeCanvas');
-  const pt = e => { const r = cv.getBoundingClientRect(); return e.clientX - r.left; };
+  const pt = e => { if (e.pointerType) TL.touch = e.pointerType !== 'mouse'; const r = cv.getBoundingClientRect(); return e.clientX - r.left; };
   const barDrag = e => { const [flo, fhi] = aeFull(), r = AE.zoom; if (!r) return; const span = r.hi - r.lo, t = flo + (pt(e) - AE_PAD) / (aeW() - 2 * AE_PAD) * (fhi - flo); aeZoomSet(t - span / 2, t + span / 2, true); };
   cv.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !AE.d) return; if (AE.zoom && e.clientY - cv.getBoundingClientRect().top > aeHc() - 12 && e.clientY - cv.getBoundingClientRect().top < aeHc()) { cv.setPointerCapture(e.pointerId); AE.zdrag = true; barDrag(e); return; }

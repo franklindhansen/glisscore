@@ -24,7 +24,7 @@
   --sh-name:50px; --sh-val:34px;   /* the Shadows rows: the name column (as wide as Softness) and the value column (as wide as 150%) */
   --gap-sub:2px; --gap-label:4px; --gap-head:8px; --gap-set:12px; --gap-field:16px; --gap-group:18px;   /* the spacing scale (2, 4, 8, 12, 16, with --gap-group, 18, the space above and below a divider between the video panel's groups): title to its subtitle, label to its control and a control to its note, a heading to its content, one setting to the next in an editor card (and card padding), one setting to the next in the video panel and the page windows */
   --fs:32px; --fsm:10px; --fs-trh:50px; --hint-bridge:21px; --w-glass:28px; --combo-btn-w:28px; --div-w:7px;   /* the floating strips on the video picture: their height and their distance from the picture's edge (the script sets both per picture size), a button's width on a glass bar, the font box's list button, and the System divider's grab width */
-  --crop-edge:1.5px; --hl:var(--crop-grip); --dz:var(--step-s); --sb:160px; --zoom-min:56px; --zoom-off:300px; --panel-side-max:40px; --swatch-w:42px; --zoom-w:110px; --kbd-w:20px;
+  --crop-edge:1.5px; --hl:var(--crop-grip); --dz:var(--step-s); --sb:160px; --panel-side-max:40px; --swatch-w:42px; --zoom-w:110px; --kbd-w:20px;
   --black:#000; --on-turn:#1a1d26;   /* the full-screen picture's black, and the ink on an amber (--turn) fill: the same in light and dark */
   --x-size:26px;   /* the remove (x) button on a Spectra list row: a square */
   --tip-x:66px;   /* how far in from the Limiter row's left edge its warning note starts (after the word Limiter) */
@@ -593,7 +593,7 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 .stage-wrap.zoomed{touch-action:none}
 @media (prefers-reduced-transparency:reduce){.stage-strip,.sys-zoom,.sys-bar,.sys-nav{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--panel2)}}
 .fs-only{display:none!important}
-:root{--tl-h:262px;--tl-gap:var(--gap-tight)}
+:root{--tl-h:262px;--tl-gap:var(--gap-tight);--edge-zone-touch:20px}          /* --edge-zone-touch: how far inside a part's edge a finger takes it (a mouse's reach is TL_BAR.zone) */
 html.fs-lock,html.fs-lock body{overflow:hidden}
 
 /* ----- Full-screen layout and overlay controls ----- */
@@ -991,34 +991,27 @@ input.switch:checked:not(:disabled):active::before{transform:translateX(11px)}
   .title-pill,.title-pill:focus-within{flex:1 1 100%;order:5}
   .chips{flex:1 1 100%;order:6}
 }
-/* timeline bar: by the timeline's own width. A clean two-row grid instead of buttons wrapping wherever they land */
-@container tl (max-width:800px){
-  .tl-bar{display:grid;grid-template-columns:auto auto 1fr auto;grid-template-areas:"ttl inf . his" "trn trn trn zm";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
-  .tl-bar h2{grid-area:ttl}
-  .tl-bar .tl-info{grid-area:inf;margin:0}
-  .tl-bar .hist-wrap{grid-area:his}
-  .tl-bar .tl-turns{grid-area:trn;justify-self:start}
-  .tl-bar .zoom{grid-area:zm;justify-self:end}
-}
-@container tl (max-width:520px){          /* the zoom group is wider than the old slider, so from here it takes the top row with the title and the history buttons drop to the turn tools' row */
-  .tl-bar{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . zm" "trn trn trn his"}
-  .tl-bar .hist-wrap{justify-self:end}
-  .tl-bar .zoom{min-width:0}
-  .tl-bar .hist-wrap .hw{display:none}
-  .tl-bar .hist-wrap .hi{display:block;width:var(--icon-m);height:var(--icon-m)}
-  .tl-bar .hist-wrap>.btn{padding:0 var(--gap-tight)}
-}
-/* phones: the timeline bar in two rows (turn tools left, history icons right), and one transport row */
-@container tl (max-width:426px){
-  .tl-bar{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . zm" "trn trn trn his";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
-  .tl-bar h2{grid-area:ttl}
-  .tl-bar .tl-info{grid-area:inf;margin:0}
-  .tl-bar .hist-wrap{grid-area:his;justify-self:end}
-  .tl-bar .tl-turns{grid-area:trn;justify-self:start}
-  .tl-bar .zoom{grid-area:zm;justify-self:end;min-width:0}
-  .tl-bar .zoom input{width:clamp(var(--zoom-min),calc(100vw - var(--zoom-off)),var(--zoom-w))}
-  .tl-bar .hist.up{left:auto;right:0}
-  .tl-bar .tl-turns>.btn{padding:0 var(--gap-label)}
+/* The timeline bar gives way by measure (tlBarFit in js/video-stage.js sets these classes, each only when the row would otherwise wrap): .tl-pill drops the zoom slider so minus, plus, and Fit are one pill,
+   .tl-ico turns Undo, Redo, and History to icons, and .tl-rows lays the bar out in a clean grid of rows. Each step keeps what the one before did. */
+.tl-bar.tl-pill .zoom input{display:none}
+.tl-bar.tl-ico .hist-wrap .hw{display:none}
+.tl-bar.tl-ico .hist-wrap .hi{display:block;width:var(--icon-m);height:var(--icon-m)}
+.tl-bar.tl-ico .hist-wrap>.btn{padding:0 var(--gap-tight)}
+.tl-bar.tl-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . zm" "trn trn trn his";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
+.tl-bar.tl-rows h2{grid-area:ttl}
+.tl-bar.tl-rows .tl-info{grid-area:inf;margin:0}
+.tl-bar.tl-rows .hist-wrap{grid-area:his;justify-self:end}
+.tl-bar.tl-rows .tl-turns{grid-area:trn;justify-self:start}
+.tl-bar.tl-rows .zoom{grid-area:zm;justify-self:end;min-width:0}
+.tl-bar.tl-rows .hist.up{left:auto;right:0}
+.tl-bar.tl-rows .tl-turns>.btn{padding:0 var(--gap-label)}
+@container tl (max-width:360px){
+  .tl-bar.tl-rows{grid-template-areas:"ttl inf . his" "trn trn trn trn" "zm zm zm zm"}          /* three rows: the title and history icons, the turn tools, the zoom. One row for all of them overlapped the title and its (i) at 300px */
+  .tl-bar.tl-rows .tl-turns{justify-self:stretch;display:flex}
+  .tl-bar.tl-rows .tl-turns>.btn{flex:1 1 auto}
+  .tl-bar.tl-rows .zoom{justify-self:stretch}
+  .tl-bar.tl-rows .zoom>.zbtn{flex:1 1 auto;width:auto}
+  .tl-bar.tl-rows .zoom>.btn{flex:1 1 auto}
 }
 @container stagecol (max-width:478px){
   #spreadInfo{display:none}
@@ -1039,13 +1032,6 @@ input.switch:checked:not(:disabled):active::before{transform:translateX(11px)}
 @container stagecol (max-width:396px){          /* and in full screen Add page turn is only its icon sooner */
   .app.fs #bTap{padding:0;min-width:var(--h-l);min-height:var(--h-l)}
   .app.fs #bTap .tw{display:none}
-}
-@container tl (max-width:360px){
-  .tl-bar{grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . his" "trn trn trn trn" "zm zm zm zm"}          /* three rows: the title and history icons, the turn tools, the zoom. One row for all of them overlapped the title and its (i) at 300px */
-  .tl-bar .zoom input{width:clamp(var(--zoom-min),calc(100vw - var(--zoom-off)),var(--zoom-w))}
-  .tl-bar .hist-wrap>.btn{padding:0 var(--gap-tight)}
-  .tl-bar .tl-turns{justify-self:stretch;display:flex}
-  .tl-bar .tl-turns>.btn{flex:1 1 auto}
 }
 @container stagecol (max-width:340px){
   #bTap{padding:0;min-width:var(--h-l);min-height:var(--h-l)}
