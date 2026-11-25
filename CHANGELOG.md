@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.49
+
+Shorter turn button labels, and the timeline buttons keep their order on small screens.
+
 ## 1.2.48
 
 Sound, picture, and page turns now stay in step through every part change, edges and trims stay with their music, and the timeline fits small screens.
