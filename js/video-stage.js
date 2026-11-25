@@ -18,14 +18,16 @@ const Transport = {
      the clock follows the player. Nothing else reads it: the export always runs at normal speed */
   setRate(r) {
     if (r === this.rate) return;
+    let leadIn = false;          // before the audio starts, its start is due again at the new pace (the time left to the audio's start, read at the new speed)
     if (this.playing) {
       const t = this.now();
       if (!S.audio) { this.off = t; this.t0 = performance.now(); }
-      else if (!this.dh) { this.off = this.off < 0 ? t : this.off; this.t0 = actx.currentTime; }
+      else if (!this.dh) { this.off = this.off < 0 ? t : this.off; this.t0 = actx.currentTime; leadIn = this.off < 0; }
       else if (this.dh.ended()) this.endAt = { ct: actx.currentTime, t };
       else this.dh.speed(r, Math.round(this.dh.sr * 0.15)).catch(e => { if (e !== STALE) dbg('Playback speed failed: ' + (e && e.message || e)); });
     }
     this.rate = r; speedUI();
+    if (leadIn) this.soundStart(ensureCtx(), this.off);          // a new start for the sound: the earlier one waits for the old pace and is dropped (its token has changed)
   },
   async play() {
     if (this.playing || !S.pdf) return;
@@ -1518,10 +1520,10 @@ const tlPtr = new Map(); let tlPinch = null, tlGz = null;
 function tlCancelDrag() {
   const d = TL.drag; if (!d) return; TL.drag = null; TL.box = null;
   if (d.kind === 'seam') clearTimeout(d.swapT);
-  if (d.kind === 'part') { if (d.moved) { TL.pm = null; undo(); S.redo = d.rb || []; updateHistoryButtons(); onTurnsChanged(); onTrimChanged(); } TL.staticDirty = true; TL.overlayDirty = true; if (d.resume) Transport.play(); return; }
+  if (d.kind === 'part') { if (d.moved) { TL.pm = null; undo(); S.redo = d.rb || []; updateHistoryButtons(); onTurnsChanged(); onTrimChanged(); } TL.staticDirty = true; TL.overlayDirty = true; dragPlay(d); return; }
   if (d.kind === 'turn' || d.kind === 'trim' || d.kind === 'credEnd' || d.kind === 'seam') { if (d.moved) undo(); else S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); if (d.moved) { onTurnsChanged(); onTrimChanged(); } }
   TL.staticDirty = true; TL.overlayDirty = true; stageDirty = true;
-  if (d.resume) Transport.play();
+  dragPlay(d);
 }
 function tlPinchDown(e) {
   if (e.pointerType === 'mouse') return false;
@@ -1627,13 +1629,13 @@ function endDrag(e) {
   const from = d.kind === 'trim' && d.moved ? Object.assign(tlMap(d.lo), { lo: d.lo, hi: d.hi, s: S.vStart, e: vEnd() }) : null;          // the picture the bracket was let go on, for the glide to the new view (Fit, or the same zoom with the empty room re-made)
   TL.drag = null; TL.box = null;
   if (d.kind === 'box') {
-    if (d.moved) { TL.overlayDirty = true; if (d.resume) Transport.play(); return; }
+    if (d.moved) { TL.overlayDirty = true; dragPlay(d); return; }
     if (!d.keep.length) setTurnSel([]);
     const p = tlPoint(e); S.time = fadeLookAt = clamp(x2t(p.x), S.vStart, vEnd()); stageDirty = true; TL.overlayDirty = true; updateTimeUI(true);
-    if (d.resume) Transport.play(); return;
+    dragPlay(d); return;
   }
   if (d.kind === 'noop') return;
-  if (d.kind === 'seam') { seamEnd(d); TL.staticDirty = true; TL.overlayDirty = true; if (d.resume) Transport.play(); return; }
+  if (d.kind === 'seam') { seamEnd(d); TL.staticDirty = true; TL.overlayDirty = true; dragPlay(d); return; }
   if (d.kind === 'part') { partEnd(d, e); return; }
   if (d.kind === 'turn' && !d.moved) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); }
   if (d.kind === 'turn' && d.moved) onTurnsChanged();
@@ -1654,11 +1656,12 @@ function endDrag(e) {
     }
   }
   TL.staticDirty = true; TL.overlayDirty = true;
-  if (d.resume) Transport.play();
+  dragPlay(d);
 }
 /* an edge moved: the new part list, the preview of its audio, and everything after the edge moved with its music; the real audio is built a moment later (and at once when the edge is let go) */
 function seamMove(d, parts) {
   if (partsSame(parts, S.set.parts)) return;
+  swapHold();
   const a = audioPreview(d.a0, parts), e = seamEdit(d.plan0, a.plan, d.k, d.side);
   d.moved = true; S.audio = a; S.set.parts = parts; seamApply(d.st0, e); seamPaint();
   clearTimeout(d.swapT); d.swapT = setTimeout(() => audioSwap(S.set.parts), 160);
@@ -1729,20 +1732,22 @@ function partEnd(d, e) {
   if (!reducedMotion() && Math.abs(pm.d[d.j]) > 1e-6) { pm.land = { id: d.j, dir: -Math.sign(pm.d[d.j]) }; pm.bo = 0; pm.bv = TL_SPRING.kick; }
   pm.sig = partsSig(d.order.map(id => d.base[id]));
   TL.staticDirty = TL.overlayDirty = true;
-  if (same) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); S.audio = d.a0; S.set.parts = d.base; if (d.resume) Transport.play(); return; }
+  if (same) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); S.audio = d.a0; S.set.parts = d.base; dragPlay(d); return; }
   endCutStays(d);
   { const fx = S.set.fx.spec; if (fx.edits.length) { fx.edits = orderEdits(fx.edits, d.a0.plan, S.audio.plan, d.order); fx.on = fx.edits.length > 0; } }          // the Spectra edits move with the music they were made on
   const hand = S.turnsEdited; if (S.spreads.length) { autoSpace(false); if (hand) toast(tx('aud.reordered')); }          // other music is under each page now: the turns are spaced evenly again, and one Undo brings back the old order and the old turns
-  saveSettings(); audioSwap(S.set.parts); seamPaint(); updateButtons(); if (d.resume) Transport.play();
+  saveSettings(); audioSwap(S.set.parts); seamPaint(); updateButtons(); dragPlay(d);
 }
 /* a part taken out: the parts after it close up, and the turns, the end trim, the playhead, and the Spectra edits move with their music (what was inside it is gone) */
 function partRemove(j) {
   const a0 = S.audio; if (!a0 || !a0.srcs || !a0.plan || audLive().length < 2 || !a0.plan.items[j] || !(a0.plan.items[j].len > 0)) return;
   const sr = a0.plan.sr, st0 = seamState(), keep = S.set.parts.map((q, i) => i).filter(i => i !== j), parts = keep.map(i => Object.assign({}, S.set.parts[i]));
-  pushHistory(); TL.pm = null; Transport.pause();
+  pushHistory(); TL.pm = null; swapHold();
   const a = audioPreview(a0, parts, keep), it = a0.plan.items[j], nx = keep.findIndex(i => i > j && a0.plan.items[i].len > 0);
   const e = { at: it.p / sr, cut: nx >= 0 ? (a0.plan.items[keep[nx]].p - a.plan.items[nx].p) / sr : it.len / sr };
-  S.audio = a; S.set.parts = parts; S.set.audioKey = setKeyOf(a0.srcs.filter(x => parts.some(q => q.k === x.k))); seamApply(st0, e); TL.hoverPart = null;          // the Audio Editor's changes now belong to the files that are left, as they do to the files added by a drop
+  S.audio = a; S.set.parts = parts; S.set.audioKey = setKeyOf(a0.srcs.filter(x => parts.some(q => q.k === x.k))); seamApply(st0, e);
+  if (!S.turnsEdited && S.spreads.length) autoSpace(false);          // turns not placed by hand are spaced evenly again, in the same step
+  TL.hoverPart = null;          // the Audio Editor's changes now belong to the files that are left, as they do to the files added by a drop
   partXPlace(); saveSettings(); audioSwap(parts); seamPaint(); updateButtons(); setChips();
 }
 /* the part under the pointer shows its ×, which stays a moment so the pointer can reach it */

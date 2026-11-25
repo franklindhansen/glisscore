@@ -771,7 +771,7 @@ function aeSeamScroll(t0) {
 }
 function aeSeamEnd() {
   const s = AE.sdrag; clearTimeout(s.swapT); cancelAnimationFrame(s.raf);
-  if (!s.moved) { AE.sdrag = null; AE.undo.pop(); aeRefresh(); aeAnim(); return; }
+  if (!s.moved) { AE.sdrag = null; AE.undo.pop(); aeRefresh(); aeAnim(); swapPlayAgain(); return; }
   if (s.side === 'S' && !s.dbl) aeSeamMove(s.parts, s);          // the start edge lands now
   AE.sdrag = null; audioSwap(aeSeamOf(AE.d).parts, true);
   if (AE.zoom && s.side === 'S' && !s.dbl) { const dsec = -(s.mark - s.head0) / s.rate; AE.zoom = { lo: s.lo + dsec, hi: s.hi + dsec }; hsSnap('ae-rlo', AE.zoom.lo); hsSnap('ae-rhi', AE.zoom.hi); }          // the music after a start edge stays still, and the handle stays under the pointer

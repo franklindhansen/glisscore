@@ -425,6 +425,7 @@ async function soundPlay(ac, s, from, dest, opt = {}) {
   const fill = async () => {
     if (stopped || hold) return; if (busy) { again = true; return; } busy = true;
     try { while (!stopped && next < end && sent - st.played < (grow && performance.now() < calm ? Math.min(ahead, 3 * sr) : ahead)) { const g = gen, at = next, r = await s.get(at, Math.min(rate !== 1 ? 2 * sr : Infinity, quick || (grow && performance.now() < calm) ? Math.min(CH, sr) : grow ? clamp(sent - st.played, sr, CH) : CH, end - at)), n = r.chans[0].length; if (stopped || !n || g !== gen || hold) break; quick = false; next = at + n; let out = r.chans; if (rate !== 1) { if (!stx) stx = new TimeStretch(sr, s.ch, rate, at); out = stx.run(r.chans, next >= end); while (segs.length > 2 && segs[1].o <= st.played) segs.shift(); if (!out[0].length && next < end) continue; } sent += out[0].length; node.port.postMessage({ chans: out, end: next >= end }, out.map(x => x.buffer)); if (onFirst) { onFirst(); onFirst = null; } } }
+    catch (e) { if (!stopped && e !== STALE) console.error(e); }          // a read cancelled by a rebuild of the store (the player is stopped first) is not an error
     finally { busy = false; if (again) { again = false; fill(); } }
   };
   const settle = async () => { const t0 = performance.now(); while ((busy || got < sent) && performance.now() - t0 < 3000) await new Promise(r => { onGot = r; setTimeout(r, 100); }); };          // everything asked for is in the player's hands
@@ -696,7 +697,7 @@ async function loadSourcesDisk(files, live, prog, keep = []) {          // keep:
       if (!m) m = await DISK.importFile(f, { onProgress: v => { if (mine === loadSeq) prog(i, v); }, stale: () => mine !== loadSeq });
       live();
       if (!m || m.ch > 2 || m.frames < 1) { if (!keep.length) await DISK.remove().catch(() => {}); return null; }
-      srcs.push({ k: DISK.keyOf(f), name: f.name, size: f.size, token: m.token, sr: m.sr, ch: m.ch, frames: m.frames, peak: m.peak || 0, lossy: lossyLabel(f.name, false), warn: m.peak > 1.00006 ? [tx('aud.clips', { db: DB_TXT(20 * Math.log10(m.peak)) })] : [] });
+      srcs.push({ k: DISK.keyOf(f), name: f.name, size: f.size, token: m.token, sr: m.sr, ch: m.ch, frames: m.frames, peak: m.peak || 0, lossy: lossyLabel(f.name, false), warn: [m.peak > 1.00006 ? tx('aud.clips', { db: DB_TXT(20 * Math.log10(m.peak)) }) : null, m.srcCh > 2 ? tx('aud.mixed', { n: m.srcCh }) : null].filter(Boolean) });
     }
   } catch (e) { if (e === STALE) throw e; console.error(e); if (/disk is full|quota/i.test(String(e && (e.message || e.name)))) loadSourcesDisk.full = files[srcs.length].name; if (!keep.length) await DISK.remove().catch(() => {}); return null; }          // a full disk: the file that did not fit is named
   return srcs;
@@ -797,7 +798,7 @@ function orderEdits(edits, plan0, plan1, order) {
 const seamState = () => ({ turns: S.turns.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, time: S.time, edits: S.set.fx.spec.edits.map(e => Object.assign({}, e)), saved: S.savedTurns ? S.savedTurns.turns.slice() : null });
 /* the same moved by an edit's map: the turns, the end trim, the credits end, the playhead, and the Spectra edits (one inside a cut is shortened, or gone when nothing is left) */
 function seamApply(s0, e) {
-  const fn = seamMap(e);
+  const fn = seamMap(e); if (SWAP_RESUME != null) SWAP_RESUME = fn(SWAP_RESUME);
   S.turns = s0.turns.map(fn); S.vEndSet = s0.vEndSet == null ? null : fn(s0.vEndSet); S.creditsEnd = s0.creditsEnd == null ? s0.creditsEnd : fn(s0.creditsEnd); S.time = fn(s0.time); S.vStart = seamStart(e, s0.vStart);
   S.set.fx.spec.edits = s0.edits.map(e => Object.assign({}, e, { a: fn(e.a), b: fn(e.b) })).filter(e => e.b - e.a > 0.001); S.set.fx.spec.on = S.set.fx.spec.edits.length > 0;
   if (S.savedTurns && s0.saved) S.savedTurns.turns = s0.saved.map(fn);
@@ -835,11 +836,35 @@ function audPartAt(t) {
 }
 /* The audio built again from its sources for another part list (a seam moved, a part moved or removed, an undo): the new recording replaces the old one everywhere it is read.
    A newer swap, or another recording, calls an older one off. Gives true when it is in. */
-let SWAP_SEQ = 0;
+let SWAP_SEQ = 0, SWAP_BUSY = 0, SWAP_RESUME = null, SWAP_AE = false;          // a rebuild stops a running player first; what was playing starts again once the new audio is in (SWAP_RESUME: the timeline's time, SWAP_AE: the Audio Editor's preview)
+/* the player stops before the store changes: the timeline's or the Audio Editor's, eased out (see Transport.pause and aeStop) */
+function swapHold() {
+  if (Transport.playing) { SWAP_RESUME = Transport.now(); Transport.pause(); }
+  if (typeof AE !== 'undefined' && AE.playing) { SWAP_AE = true; aeStop(); }
+}
+/* when no rebuild and no drag is in hand, what was playing starts again: from the same time, with the new sound */
+function swapPlayAgain() {
+  if (SWAP_BUSY || (typeof TL !== 'undefined' && TL.drag) || (typeof AE !== 'undefined' && AE.sdrag)) return;
+  const t = SWAP_RESUME, ae = SWAP_AE; SWAP_RESUME = null; SWAP_AE = false;
+  if (ae && AE.d && S.audio && !AE.playing) aePlay();
+  if (t != null && S.pdf && S.audio && !Transport.playing) { S.time = clamp(t, S.vStart, vEnd()); Transport.play(); }
+}
+/* the end of a drag: a play that was running starts again once any rebuild in hand has landed (it is not started by the drag itself) */
+function dragPlay(d) {
+  if (d.resume && SWAP_RESUME == null && !Transport.playing) SWAP_RESUME = S.time;
+  if (SWAP_RESUME != null || SWAP_AE) swapPlayAgain(); else if (d.resume) Transport.play();
+}
 async function audioSwap(parts, draft) {          // draft: the Audio Editor's draft (the saved part list stays as it was until Done)
   const a = S.audio; if (!a || !a.srcs) return false; const seq = ++SWAP_SEQ, live = () => { if (seq !== SWAP_SEQ || S.audio !== a) throw STALE; };
-  try { const audio = await buildAudio(a.srcs, parts, live); live(); audioSwapIn(audio, draft); return true; }
+  SWAP_BUSY++; swapHold(); const held = SWAP_RESUME != null || SWAP_AE, saved0 = S.set.parts.map(q => Object.assign({}, q));
+  try {
+    if (held) { await new Promise(r => setTimeout(r, 50)); live(); }          // the player is eased out (40ms) before the store is read again
+    const audio = await buildAudio(a.srcs, parts, live); live();
+    if (!draft && !partsSame(saved0, S.set.parts)) return audioSwap(S.set.parts, draft);          // the saved parts changed while this was built: the sound is built again from them
+    audioSwapIn(audio, draft); return true;
+  }
   catch (e) { if (e !== STALE) { console.error(e); toast(tx('aud.readfail'), 'long'); } return false; }
+  finally { SWAP_BUSY--; swapPlayAgain(); }
 }
 function audioSwapIn(audio, draft) {
   fxForget(); DW.chans = null; DW.at = -1;
