@@ -934,8 +934,8 @@ function drawRuler(c) {
   const { C, vw, rulerH } = TL;
   if (TL.glass) { c.save(); c.globalAlpha = 0.07; c.fillStyle = C.ink; c.fillRect(0, 0, vw, rulerH); c.restore(); } else { c.fillStyle = C.panel2; c.fillRect(0, 0, vw, rulerH); }
   c.strokeStyle = C.line; c.beginPath(); c.moveTo(0, rulerH - .5); c.lineTo(vw, rulerH - .5); c.stroke();
-  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200];
-  let step = steps.find(s => s * S.pxPerSec >= 80) || 1200;
+  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600, 7200, 14400, 43200];
+  let step = steps.find(s => s * S.pxPerSec >= 80) || 43200;
   const base = tlVS(), t0 = Math.max(0, x2t(0) - base), t1 = Math.min(duration(), x2t(vw) - base);   // the ruler counts video time
   c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.strokeStyle = C.muted;
   const minor = step / 5, labelY = rulerLabelY(c, rulerH);

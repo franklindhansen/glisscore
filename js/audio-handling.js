@@ -847,7 +847,7 @@ function swapPlayAgain() {
   if (SWAP_BUSY || (typeof TL !== 'undefined' && TL.drag) || (typeof AE !== 'undefined' && AE.sdrag)) return;
   const t = SWAP_RESUME, ae = SWAP_AE; SWAP_RESUME = null; SWAP_AE = false;
   if (ae && AE.d && S.audio && !AE.playing) aePlay();
-  if (t != null && S.pdf && S.audio && !Transport.playing) { S.time = clamp(t, S.vStart, vEnd()); Transport.play(); }
+  if (t != null && S.pdf && !Transport.playing) { S.time = clamp(t, S.vStart, vEnd()); Transport.play(); }
 }
 /* the end of a drag: a play that was running starts again once any rebuild in hand has landed (it is not started by the drag itself) */
 function dragPlay(d) {
@@ -855,7 +855,7 @@ function dragPlay(d) {
   if (SWAP_RESUME != null || SWAP_AE) swapPlayAgain(); else if (d.resume) Transport.play();
 }
 async function audioSwap(parts, draft) {          // draft: the Audio Editor's draft (the saved part list stays as it was until Done)
-  const a = S.audio; if (!a || !a.srcs) return false; const seq = ++SWAP_SEQ, live = () => { if (seq !== SWAP_SEQ || S.audio !== a) throw STALE; };
+  let failed = false; const a = S.audio; if (!a || !a.srcs) return false; const seq = ++SWAP_SEQ, live = () => { if (seq !== SWAP_SEQ || S.audio !== a) throw STALE; };
   SWAP_BUSY++; swapHold(); const held = SWAP_RESUME != null || SWAP_AE, saved0 = S.set.parts.map(q => Object.assign({}, q));
   try {
     if (held) { await new Promise(r => setTimeout(r, 50)); live(); }          // the player is eased out (40ms) before the store is read again
@@ -863,8 +863,8 @@ async function audioSwap(parts, draft) {          // draft: the Audio Editor's d
     if (!draft && !partsSame(saved0, S.set.parts)) return audioSwap(S.set.parts, draft);          // the saved parts changed while this was built: the sound is built again from them
     audioSwapIn(audio, draft); return true;
   }
-  catch (e) { if (e !== STALE) { console.error(e); toast(tx('aud.readfail'), 'long'); } return false; }
-  finally { SWAP_BUSY--; swapPlayAgain(); }
+  catch (e) { if (e !== STALE) { failed = true; console.error(e); toast(tx('aud.readfail'), 'long'); } return false; }
+  finally { SWAP_BUSY--; if (failed) { SWAP_RESUME = null; SWAP_AE = false; } swapPlayAgain(); }
 }
 function audioSwapIn(audio, draft) {
   fxForget(); DW.chans = null; DW.at = -1;
