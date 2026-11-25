@@ -1340,7 +1340,7 @@ function edgeStep(dt) {
     if (over > 0) { const hi = Math.min(d.hi + over / pps, Math.max(d.hi, Math.max(aud, vEnd()) + TL_EDGE_SPAN)); d.hi = hi; TL.inner.style.width = tlInnerWidth() + 'px'; }
     sc.scrollLeft = sc.scrollLeft + whole;
   }
-  if (d.kind === 'seam') seamTo(d); else trimTo(d);
+  if (d.kind === 'seam') { seamTo(d); TL.staticDirty = TL.overlayDirty = true; } else trimTo(d);          // the view moved under the held edge: the ruler and the page lane are drawn again with the audio lane, each frame, as the video start marker's are
   return true;
 }
 /* The trim brackets move like real objects: a spring carries them (they ride the same sweep as the blocks and waveform while the first media arrives),
@@ -1716,14 +1716,32 @@ function partMove(d, p) {
   if (order.join() !== d.order.join()) partOrder(d, order);
   TL.staticDirty = true; TL.overlayDirty = true;
 }
-/* A cut part stays out: when the end trim cut into the last part and a reorder moves that part away from the end, the cut becomes the part's own trim (as if its end grip had been dragged in) and the end trim goes back to the recording's end */
-function endCutStays(d) {
-  const ve = S.vEndSet, items = d.a0.plan.items, sr = d.a0.plan.sr, live = items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), last = live[live.length - 1];
-  if (ve == null || !last || d.order.filter(i => items[i].len > 0).pop() === last.j) return;
-  const it = last.it, a = (it.p + Math.max(0, -it.inT)) / sr, b = (it.p + it.len) / sr; if (!(ve > a && ve < b)) return;
-  const q = S.set.parts[d.order.indexOf(last.j)]; q.o = Math.max(q.i + Math.ceil(SEAM_MIN * it.rate), q.o - Math.round((b - ve) * it.rate));
-  const fx = S.set.fx.spec; fx.edits = fx.edits.map(e => Object.assign({}, e, { b: Math.min(e.b, ve) })).filter(e => e.b - e.a > 0.001); fx.on = fx.edits.length > 0;          // what was past the end trim was never heard: it goes with the cut
-  S.vEndSet = null; S.audio = audioPreview(d.a0, S.set.parts, d.order);
+/* A reorder never changes which music is in the video. A start trim inside the first part, and an end trim inside any part, become that part's own cut when it moves away from its end (as if its grip had been dragged in), and the trim goes back to the recording's end.
+   A lead-in stays. Parts that lay wholly past the end trim stay past it, with the end trim where they begin, unless one is moved before the end. Returns the old plan to map the Spectra edits from (the first part's block starts where its music did after a start cut). */
+function trimsStay(d) {
+  const p0 = d.a0.plan, sr = p0.sr, items = p0.items, live = items.map((it, j) => ({ it, j })).filter(x => x.it.len > 0), seq = d.order.filter(i => items[i].len > 0), at = j => d.order.indexOf(j);
+  const fx = S.set.fx.spec, span = x => [(x.it.p + Math.max(0, -x.it.inT)) / sr, (x.it.p + x.it.len) / sr], gone = (from, to) => { fx.edits = fx.edits.flatMap(e => e.b <= from || e.a >= to ? [e] : [Object.assign({}, e, { b: Math.min(e.b, from) }), Object.assign({}, e, { a: Math.max(e.a, to) })].filter(q => q.b - q.a > 0.001)); };          // what lay in a cut was never heard: it goes with the cut
+  let plan0 = p0, endFrom = null;
+  const first = live[0], vs = S.vStart;          // the start
+  if (first && vs > 0 && seq[0] !== first.j && vs < span(first)[1]) {
+    const q = S.set.parts[at(first.j)], i0 = q.i; q.i = Math.min(q.o - Math.ceil(SEAM_MIN * first.it.rate), q.i + Math.round(vs * first.it.rate)); const cut = (q.i - i0) / first.it.rate;
+    gone(0, cut); plan0 = Object.assign({}, p0, { items: items.map((it, j) => j === first.j ? Object.assign({}, it, { p: it.p + Math.round(cut * sr) }) : it) }); S.vStart = 0;
+  }
+  const ve = S.vEndSet;          // the end
+  if (ve != null) {
+    const heard = new Set(live.filter(x => span(x)[0] < ve - 1e-6).map(x => x.j)), cp = live.find(x => ve > span(x)[0] && ve < span(x)[1]);
+    if (cp && seq[seq.length - 1] !== cp.j) {
+      const q = S.set.parts[at(cp.j)], nx = live.find(x => x.it.p > cp.it.p); q.o = Math.max(q.i + Math.ceil(SEAM_MIN * cp.it.rate), q.o - Math.round((span(cp)[1] - ve) * cp.it.rate)); gone(ve, nx ? nx.it.p / sr : Infinity);
+    }
+    S.audio = audioPreview(d.a0, S.set.parts, d.order);
+    let lastHeard = -1; seq.forEach((j, k) => { if (heard.has(j)) lastHeard = k; });
+    const pastNext = seq[lastHeard + 1], it = j => S.audio.plan.items[at(j)];
+    if (pastNext != null) S.vEndSet = it(pastNext).p / sr;          // the first part left out now begins where the video ends
+    else if (cp && seq[seq.length - 1] === cp.j) S.vEndSet = ve + (it(cp.j).p - cp.it.p) / sr;          // the part holding the end trim is still last: the trim moves with it
+    else S.vEndSet = null;
+    if (S.vEndSet != null && S.vEndSet >= S.audio.duration - 1e-6) S.vEndSet = null;
+  }
+  S.audio = audioPreview(d.a0, S.set.parts, d.order); return plan0;
 }
 function partEnd(d, e) {
   if (!d.moved) { const p = tlPoint(e); S.time = fadeLookAt = clamp(x2t(p.x), S.vStart, vEnd()); stageDirty = true; TL.staticDirty = TL.overlayDirty = true; updateTimeUI(true); if (e.pointerType !== 'mouse') partHover(d.j); return; }          // a click puts the playhead there (a touch also shows the ×)
@@ -1733,8 +1751,8 @@ function partEnd(d, e) {
   pm.sig = partsSig(d.order.map(id => d.base[id]));
   TL.staticDirty = TL.overlayDirty = true;
   if (same) { S.history.pop(); S.redo = d.rb || []; updateHistoryButtons(); S.audio = d.a0; S.set.parts = d.base; dragPlay(d); return; }
-  endCutStays(d);
-  { const fx = S.set.fx.spec; if (fx.edits.length) { fx.edits = orderEdits(fx.edits, d.a0.plan, S.audio.plan, d.order); fx.on = fx.edits.length > 0; } }          // the Spectra edits move with the music they were made on
+  const plan0 = trimsStay(d);
+  { const fx = S.set.fx.spec; if (fx.edits.length) { fx.edits = orderEdits(fx.edits, plan0, S.audio.plan, d.order); fx.on = fx.edits.length > 0; } }          // the Spectra edits move with the music they were made on
   const hand = S.turnsEdited; if (S.spreads.length) { autoSpace(false); if (hand) toast(tx('aud.reordered')); }          // other music is under each page now: the turns are spaced evenly again, and one Undo brings back the old order and the old turns
   saveSettings(); audioSwap(S.set.parts); seamPaint(); updateButtons(); dragPlay(d);
 }

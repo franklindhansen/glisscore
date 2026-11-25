@@ -822,7 +822,7 @@ function aeBindCanvas() {
   const barDrag = e => { const [flo, fhi] = aeFull(), r = AE.zoom; if (!r) return; const span = r.hi - r.lo, t = flo + (pt(e) - AE_PAD) / (aeW() - 2 * AE_PAD) * (fhi - flo); aeZoomSet(t - span / 2, t + span / 2, true); };
   cv.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !AE.d) return; if (AE.zoom && e.clientY - cv.getBoundingClientRect().top > aeHc() - 12 && e.clientY - cv.getBoundingClientRect().top < aeHc()) { cv.setPointerCapture(e.pointerId); AE.zdrag = true; barDrag(e); return; }
-    const w = aeHit(pt(e)), sg = !w ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null;
+    const sg = aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()), w = !sg ? aeHit(pt(e)) : null;          // inside the waveform a part's edge wins over the video's marker beside it; the marker is grabbed by its tab in the ruler
     if (sg) {          // a seam's grip: moves the edge of the part it belongs to, inside the draft
       cv.setPointerCapture(e.pointerId); aeSeamGrab(sg, pt(e)); aeAnim(); return;
     }
@@ -838,7 +838,7 @@ function aeBindCanvas() {
     if (SP.drag) { const dr = SP.drag; dr.x = x; dr.y = AE.mxy.y; if (!dr.moved && Math.hypot(dr.x - dr.x0, dr.y - dr.y0) >= DRAG_PX) dr.moved = true; aeAnim(); return; }
     if (AE.nsDrag) { const nd = AE.nsDrag; if (!nd.moved && Math.abs(x - nd.x0) < DRAG_PX) return; nd.moved = true; const t = clamp(aeT(x), 0, L); AE.nsel = { a: Math.min(nd.t0, t), b: Math.max(nd.t0, t) }; AE.nsBy = 'hand'; aeNrPanel(); aeDraw(); aeAnim(); return; }
     if (AE.scrub) { aeSeek(aeT(x)); return; }
-    if (!dr) { const h = aeHit(x), sh = !h ? aeHitSeam(x, AE.mxy.y, aeHc()) : null; if ((sh ? sh.k + sh.side : '') !== (AE.hoverSeam ? AE.hoverSeam.k + AE.hoverSeam.side : '')) { AE.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; aeAnim(); } if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h || sh ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
+    if (!dr) { const sh = aeHitSeam(x, AE.mxy.y, aeHc()), h = !sh ? aeHit(x) : null; if ((sh ? sh.k + sh.side : '') !== (AE.hoverSeam ? AE.hoverSeam.k + AE.hoverSeam.side : '')) { AE.hoverSeam = sh ? { k: sh.k, side: sh.side } : null; aeAnim(); } if (h !== AE.hover) { AE.hover = h; aeAnim(); } if (spInSpec()) { const hv = spHit(x, AE.mxy.y, aeHc()); if (hv !== AE.spHov) { AE.spHov = hv; aeAnim(); } } cv.style.cursor = h || sh ? 'ew-resize' : spArmed() ? 'crosshair' : AE.tool === 'noise' && AE.nsArm ? 'crosshair' : (aeT(x) >= Math.max(0, AE.d.vStart) && aeT(x) <= Math.min(aeEnd(AE.d), S.audio.duration) ? 'pointer' : 'default'); return; }
     let t = aeT(x) + dr.dx; const d = AE.d, st = Math.max(0, d.vStart), en = Math.min(aeEnd(d), L);
     const stop = aeTrimStop(dr.which, t, d); t = stop.t; if (stop.turn) { if (!dr.said) { dr.said = true; aeTrimSaid(dr.which, stop); } else { clearTimeout(AE.stopT); AE.stopT = setTimeout(aeStopClear, AE_NOTE_MS); } }
     if (dr.which === 'start') { t = clamp(t, 0, en - 1); if (Math.abs(aeX(t) - aeX(0)) <= 8) t = 0; if (t !== d.vStart) { d.vStart = t; dr.moved = true; } }
@@ -858,7 +858,7 @@ function aeBindCanvas() {
   window.addEventListener('gesturechange', e => { if ($('#audioDlg').hidden || !AE.d) return; e.preventDefault(); aeZoomBy(e.scale / gScale, AE.pos, true); gScale = e.scale; });
   cv.addEventListener('dblclick', e => {         // double-click a handle: back to the audio's own start or end; double-click a part's edge: back at full length
     if (!AE.d) return;
-    { const sg = !aeHit(pt(e)) ? aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()) : null; if (sg) { const parts = seamHome(S.audio.parts, S.audio.plan, sg.k, sg.side); if (parts) { aeSeamGrab(sg, pt(e)); AE.sdrag.dbl = true; aeSeamMove(parts); aeSeamEnd(); } return; } }
+    { const sg = aeHitSeam(pt(e), e.clientY - cv.getBoundingClientRect().top, aeHc()); if (sg) { const parts = seamHome(S.audio.parts, S.audio.plan, sg.k, sg.side); if (parts) { aeSeamGrab(sg, pt(e)); AE.sdrag.dbl = true; aeSeamMove(parts); aeSeamEnd(); } return; } }
     const w = aeHit(pt(e)); if (!w) return; const d = AE.d;
     if (w === 'start' ? d.vStart === 0 : d.vEndSet == null) return; aePush(); if (w === 'start') d.vStart = 0; else d.vEndSet = null; aeRefresh();
   });

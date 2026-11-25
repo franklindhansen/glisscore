@@ -14,7 +14,7 @@ function wav(file, secs) { const sr = 48000, n = sr * secs, b = Buffer.alloc(44 
   await p.evaluate(() => document.querySelector('[data-audio]').click()); await p.waitForTimeout(1500);
   await p.evaluate(() => { const d = AE.d; d.normalize = true; d.normBy = 'loud'; d.normLufs = -14; d.normPreset = 'custom'; d.limiter = true; aeFx(fx => { fx.eq.on = true; fx.eq.bands = [{ type: 'peaking', f: 900, g: 5, q: 1, on: true }, { type: 'highshelf', f: 7000, g: -3, q: 0.71, on: true }]; fx.imager.on = true; fx.imager.width = 140; }); aeRefresh(); });
   await p.waitForTimeout(600); await p.click('#aePlay'); await p.waitForFunction(() => AE.playing); await p.waitForTimeout(2000);
-  const g = await p.evaluate(() => { const r = document.querySelector('#aeCanvas').getBoundingClientRect(), L = S.audio.duration; return { r: [r.x, r.y, r.width, r.height], xs: aeX(0), xe: aeX(L), xm: aeX(L * 0.55), xm2: aeX(L * 0.8) }; }), y = g.r[1] + g.r[3] * 0.5;
+  const g = await p.evaluate(() => { const r = document.querySelector('#aeCanvas').getBoundingClientRect(), L = S.audio.duration; return { r: [r.x, r.y, r.width, r.height], xs: aeX(0), xe: aeX(L), xm: aeX(L * 0.55), xm2: aeX(L * 0.8) }; }), y = g.r[1] + 12;          // a marker is grabbed by its tab in the ruler (inside the waveform a part's edge wins)
   const drag = async (x0, x1) => { await p.mouse.move(g.r[0] + x0, y); await p.mouse.down(); for (let i = 1; i <= 10; i++) { await p.mouse.move(g.r[0] + x0 + (x1 - x0) * i / 10, y); await p.waitForTimeout(25); } await p.mouse.up(); };
   await drag(g.xs, g.xm); await p.waitForTimeout(600);
   const m = await p.evaluate(() => ({ playing: AE.playing, pos: AE.pos, vs: AE.d.vStart, now: aeNow() }));
