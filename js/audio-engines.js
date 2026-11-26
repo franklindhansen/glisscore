@@ -589,10 +589,18 @@ function toastMs(msg, kind) {
   const words = String(msg).trim().split(/\s+/).length;
   return Math.min(TOAST_LONG_MS, TOAST_MS + Math.max(0, words - TOAST_SHORT_WORDS) * TOAST_WORD_MS);
 }
-function toast(msg, kind) {
-  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+/* act: an optional button at the toast's end ({ label, run }). A toast you can act on stays the long time, and it waits while the pointer or the keyboard is on it, then the short time after it leaves */
+function toast(msg, kind, act) {
+  const el = $('#toast'); el.textContent = msg; el.classList.toggle('act', !!act); el.classList.add('show');
+  const hide = () => el.classList.remove('show'), wait = ms => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms); };
+  if (act) {
+    const t = document.createElement('span'), b = document.createElement('button'); t.textContent = msg; b.type = 'button'; b.className = 'btn small'; b.textContent = act.label;
+    b.addEventListener('click', () => { clearTimeout(toastTimer); hide(); act.run(); }); el.replaceChildren(t, b);
+  }
+  el.onpointerenter = el.onfocusin = act ? () => clearTimeout(toastTimer) : null;
+  el.onpointerleave = el.onfocusout = act ? () => { if (!el.matches(':hover, :focus-within')) wait(TOAST_MS); } : null;
   const tl = document.querySelector('#tlScroll'), r = tl && tl.getBoundingClientRect(), edit = document.querySelector('.exp-overlay:not([hidden])');          // over the timeline, a message sits at the middle of both strips, whichever one it is about
   if (r && r.height > 0 && !edit) el.style.setProperty('--toast-bottom', Math.round(innerHeight - r.top - r.height / 2 - el.offsetHeight / 2) + 'px'); else el.style.removeProperty('--toast-bottom');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), toastMs(msg, kind));
+  wait(toastMs(msg, act ? 'long' : kind));
 }
 

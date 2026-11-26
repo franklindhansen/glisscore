@@ -57,9 +57,10 @@ function staffPage(doc, n, o = {}) {
 
   await load();
   await pick('system'); await p.waitForFunction(() => !SYS.prog && SYS.byPage.size === 4, null, { timeout: 60000 }); await p.waitForTimeout(600);
-  const w = await p.evaluate(() => ({ note: !!document.querySelector('#sysNote, #sysTilt, #sysWide, #sysLevel, #sysSplitGo'), toast: document.querySelector('#toast').textContent, exp: document.querySelector('#btnExport').disabled }));
+  const w = await p.evaluate(() => ({ note: !!document.querySelector('#sysNote, #sysTilt, #sysWide, #sysLevel, #sysSplitGo'), toast: (document.querySelector('#toast span') || document.querySelector('#toast')).textContent, btn: (document.querySelector('#toast .btn') || {}).textContent, exp: document.querySelector('#btnExport').disabled }));
   ok('Page layout has no scan notes and no Re-kilter or Split spreads buttons', !w.note, JSON.stringify(w));
   ok('one toast names the tilted page, then the two-page scan', w.toast === 'Page 3 is tilted and may clip systems. Page 4 is a two-page scan and hides systems.', w.toast);
+  ok('the toast offers Re-kilter for the tilted page', w.btn === 'Re-kilter', String(w.btn));
   ok('Export video is available once done', !w.exp);
   ok('when finding ends the selector comes up with its Selections', await p.evaluate(() => { let n = -1; const o = window.selMarkPaint; window.selMarkPaint = (g, list, ...r) => { n = list.length; return o(g, list, ...r); }; selPaint(); window.selMarkPaint = o; return n > 0; }));
   const nt = await p.evaluate(() => [sysNote('tilt', [3, 6, 11]), sysNote('wide', [1, 2]), sysNote('tilt', [0, 1, 2, 3, 4, 5, 6])]);

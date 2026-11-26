@@ -340,7 +340,7 @@ function sysKick() {
     sysProg(null); sysSettle(); rvStart('blocks');          // the timeline appears once, with the same rise-in as the other layouts
     sysScan(fresh).then(w => {          // one toast says what was found on the pages found now: tilted pages, then two-page scans; it takes the place of "loaded"
       const said = w ? [w.tilt.length ? sysNote('tilt', w.tilt) : '', w.wide.length ? sysNote('wide', w.wide) : ''].filter(Boolean).join(' ') : '';
-      if (said) toast(said); else if (SYS.loadedMsg) toast(SYS.loadedMsg); SYS.loadedMsg = null;
+      if (said) toast(said, null, w.tilt.length ? { label: tx('sys.tilt.fix'), run: () => sysRekilter(w.tilt) } : null); else if (SYS.loadedMsg) toast(SYS.loadedMsg); SYS.loadedMsg = null;
     });
   });
 }
@@ -360,6 +360,25 @@ async function sysScan(pages) {
   const gen = SYS.gen, tilt = pages.filter(i => { const r = SYS.byPage.get(i); return r && Math.abs(r.tilt) > SYS_TILT && !peTilted(S.pdf.slots[i]); });
   const wide = []; for (const i of pages) { const sl = S.pdf.slots[i]; try { await peAspectOf(sl); } catch (e) {} if (peSpread(sl)) wide.push(i); }
   return gen === SYS.gen && sysOn() ? { tilt, wide } : null;
+}
+/* Re-kilter from the tilt note: the PDF Editor's Re-kilter on the pages it named, as one step in the main Undo. The same pill says the progress, and the pages leveled are found again with it. */
+async function sysRekilter(ids) {
+  if (!S.pdf || SYS.prog) return;
+  ids = ids.filter(i => S.pdf.slots[i] && !peTilted(S.pdf.slots[i])); if (!ids.length) return;
+  const sig = recipeSig(recipeOf()), res = new Map();
+  sysProg({ done: 0, total: ids.length });          // "Processing…" with the sweep while the pages are leveled; finding them again then counts up from the pages already found
+  for (const id of ids) { try { res.set(id, await peLevelOne(S.pdf.slots[id])); } catch (e) {} }
+  if (!S.pdf || recipeSig(recipeOf()) !== sig) { if (!SYS.job) sysProg(null); return; }          // the pages changed meanwhile: nothing is applied
+  const r = recipeOf(); let n = 0;
+  ids.forEach(id => { const v = res.get(id); if (!v) return; const [sk, vs, wk, crop] = v, sl = r.slots[id]; sl.skew = sk; sl.vskew = vs; sl.warp = wk; if (crop) sl.crop = crop; if (sk || vs || wk) n++; });
+  if (!n) { sysProg(null); toast(tx('pe.skew.none')); return; }
+  const was = Transport.playing; Transport.pause();
+  pushHistory(); const base = S.history.length;
+  SYS.loadedMsg = tx(n === 1 ? 'pe.skew.one' : 'pe.skew.many', { n }); setRecipe(r); rebuildSpreads(false);          // said once the pages are found again
+  if (S.history.length > base) S.history.length = base;
+  if (!SYS.job) { sysProg(null); toast(SYS.loadedMsg); SYS.loadedMsg = null; }
+  setChips(); updateTimeUI(true); TL.staticDirty = true; stageDirty = true;
+  if (was) Transport.play();
 }
 /* a note naming its pages: "Pages 4, 7, and 12 are tilted…"; more than five are counted */
 const sysList = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1];
