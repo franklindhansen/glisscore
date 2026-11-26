@@ -2,7 +2,7 @@
 // Two files in the same folder, outside the project, make it a report: answers.json (the hand count: for each score's file name and 0-based page, each system's selection as fractions of the page, {top, bottom, left, right})
 // and baseline.json (the numbers before a fix, same keys, saved with SAVE_BASELINE=1). For each page with a hand count it prints, as numbers only, the systems found against the hand count and the counts of
 // clipped tops, clipped bottoms, clipped right edges (the detected edge inside the hand one by more than 0.5 staff space), labels left out (left edge inside by more than 0.5 staff space), and
-// headers taken in (top or bottom outside the hand one by more than 2 staff spaces). A detected system is matched to the hand one it overlaps most. It fails when a page is worse than its baseline on any count.
+// headers taken in (top or bottom outside the hand one by more than 2 staff spaces). A detected system is matched to the hand one it overlaps most. It fails when a page is worse than its baseline on any count (a page that finds more of its hand-counted systems than before passes, with its numbers printed).
 // A third file, accepted.json (same keys, true), lists pages that are worse in one count and were looked at one by one: they print as ACCEPTED with their numbers and do not fail.
 // Without SCORES_DIR it only says it was skipped. Nothing here names any score.
 // Run with the app served on port 8123:  SCORES_DIR=/path/to/pdfs OUT=/path/to/pictures NODE_PATH=$HOME/keyframes-tests/node_modules node tests/system-detect-real.js
@@ -24,7 +24,8 @@ function measure(det, hand, dy, dx) {
   }
   return n;
 }
-const worse = (n, b) => Math.abs(n.found - n.hand) > Math.abs(b.found - b.hand) || KEYS.some(k => n[k] > b[k]);
+// a page that finds more of its hand-counted systems is better on what matters most: the edges of the systems found only now have nothing before to be compared with
+const gap = n => Math.abs(n.found - n.hand), more = (n, b) => gap(n) < gap(b), worse = (n, b) => gap(n) > gap(b) || (!more(n, b) && KEYS.some(k => n[k] > b[k]));
 const line = n => n.found + '/' + n.hand + ' sys, top ' + n.clipTop + ', bottom ' + n.clipBottom + ', right ' + n.clipRight + ', labels ' + n.labelsOut + ', headers ' + n.headersIn;
 (async () => {
   const dir = process.env.SCORES_DIR; if (!dir) { ok('skipped: SCORES_DIR is not set', true); return; }
@@ -54,6 +55,7 @@ const line = n => n.found + '/' + n.hand + ' sys, top ' + n.clipTop + ', bottom 
       if (save) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ' saved as the baseline', true, line(m));
       else if (!bl) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': no baseline yet', true, line(m));
       else if (worse(m, bl) && (accepted[f] || {})[r.i]) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': ACCEPTED, worse in one count', true, line(m) + '  (before: ' + line(bl) + ')');
+      else if (more(m, bl)) ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': more systems found than before', true, line(m) + '  (before: ' + line(bl) + ')');
       else ok('score ' + (k + 1) + ' p' + (r.i + 1) + ': no worse than before', !worse(m, bl), line(m) + '  (before: ' + line(bl) + ')');
     }
     if (out) {

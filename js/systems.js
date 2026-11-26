@@ -33,13 +33,21 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
   const rc = new Int32Array(h);
   for (let y = Y0; y < Y1; y++) { let n = 0; for (let x = X0, i = y * w + X0; x < X1; x++, i++) n += px[i]; rc[y] = n; }
   // 1. the long runs on each row (two dots of break are bridged), which are the staff lines
-  const L = Math.max(24, Math.round(W * 0.08)), lr = new Int32Array(h), rx0 = new Int32Array(h).fill(w), rx1 = new Int32Array(h);
+  const L = Math.max(24, Math.round(W * 0.08)), LP = Math.max(10, Math.round(W * 0.03)), LG = 60, lr = new Int32Array(h), rx0 = new Int32Array(h).fill(w), rx1 = new Int32Array(h);
   for (let y = Y0; y < Y1; y++) {
-    const o = y * w; let s = -1, e = -1, tot = 0, a0 = w, a1 = 0;
+    const o = y * w; let s = -1, e = -1, tot = 0, a0 = w, a1 = 0, cs = -1, ce = -1, ct = 0;
+    // a faded line broken by gaps: pieces of at least LP, gaps up to LG apart, together at least L long, count as one line
+    const endChain = () => { if (cs >= 0 && ct >= L) { tot += ct; if (cs < a0) a0 = cs; if (ce + 1 > a1) a1 = ce + 1; } cs = -1; ct = 0; };
     for (let x = X0; x <= X1; x++) {
       if (x < X1 && px[o + x]) { if (s < 0) s = x; e = x; }
-      else if (s >= 0 && (x === X1 || x - e > 2)) { if (e - s + 1 >= L) { tot += e - s + 1; if (s < a0) a0 = s; if (e + 1 > a1) a1 = e + 1; } s = -1; }
+      else if (s >= 0 && (x === X1 || x - e > 2)) {
+        const n = e - s + 1;
+        if (n >= L) { endChain(); tot += n; if (s < a0) a0 = s; if (e + 1 > a1) a1 = e + 1; }
+        else if (n >= LP) { if (cs >= 0 && s - ce > LG) endChain(); if (cs < 0) cs = s; ce = e; ct += n; }
+        s = -1;
+      }
     }
+    endChain();
     lr[y] = tot; rx0[y] = a0; rx1[y] = a1;
   }
   const P = [];
@@ -175,26 +183,31 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
       });
     }
   };
-  /* Label ink: with names on, a staff's left edge reaches further left over text-sized ink (a piece of ink 0.7 to 3.2 staff spaces tall, letters of a word joined) that sits in the staff's own rows (halfway to the staff above through halfway to the staff below),
+  /* Label ink: with names on, a staff's left edge reaches further left over text-sized ink (a piece of ink 0.7 to 3.2 staff spaces tall, letters of a word joined) that sits in the staff's own rows (halfway to the staff above through halfway to the staff below) or is a whole word reaching into them,
      chained leftward from the edge found so far across blanks of at most four staff spaces, no further left than 25 staff spaces from the staff's start and no further than a tenth of the page's width beyond the music's box. So a page number or a note in the margin, set apart, is not taken. */
   const lblSys = [];
   const labelOf = (g, k) => {
     const d = g.reduce((t, q) => t + q.d, 0) / g.length; let any = false;
     g.forEach((q, i) => {
-      const r0 = Math.max(0, i ? Math.round((g[i - 1].bot + q.top) / 2) : Math.round(q.top - 1.5 * d)), r1 = Math.min(h - 1, i < g.length - 1 ? Math.round((q.bot + g[i + 1].top) / 2) : Math.round(q.bot + 1.5 * d));
-      const lo = Math.max(0, X0 - Math.round(0.1 * w), Math.round(q.x0 - 25 * d)), xs = q.e0 - 1;          // (the music's box leaves out small ink near the page's side, and names are small: a tenth of the width is looked at beyond it) if (xs - lo < 3 || r1 <= r0) return;
-      const ww = xs - lo + 1, hh = r1 - r0 + 1, m = new Uint8Array(ww * hh), fill = Math.max(2, Math.round(0.6 * d));
-      for (let y = 0; y < hh; y++) { let last = -1000; for (let x = 0; x < ww; x++) if (px[(r0 + y) * w + lo + x]) { if (x - last - 1 <= fill && last >= 0) for (let q2 = last + 1; q2 < x; q2++) m[y * ww + q2] = 1; m[y * ww + x] = 1; last = x; } }
-      const lab = new Int32Array(ww * hh), comps = [];
-      for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) {
-        if (lab[y * ww + x] || !m[y * ww + x]) continue;
-        const id = comps.length + 1, c = { x0: x, x1: x, y0: y, y1: y }; comps.push(c); const st = [y * ww + x]; lab[st[0]] = id;
-        while (st.length) {
-          const i2 = st.pop(), cy = (i2 / ww) | 0, cx = i2 - cy * ww; if (cx < c.x0) c.x0 = cx; if (cx > c.x1) c.x1 = cx; if (cy < c.y0) c.y0 = cy; if (cy > c.y1) c.y1 = cy;
-          for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const ny = cy + oy, nx = cx + ox; if (ny < 0 || nx < 0 || ny >= hh || nx >= ww) continue; const j = ny * ww + nx; if (!lab[j] && m[j]) { lab[j] = id; st.push(j); } }
+      const s0 = Math.max(0, i ? Math.round((g[i - 1].bot + q.top) / 2) : Math.round(q.top - 1.5 * d)), s1 = Math.min(h - 1, i < g.length - 1 ? Math.round((q.bot + g[i + 1].top) / 2) : Math.round(q.bot + 1.5 * d));
+      const lo = Math.max(0, X0 - Math.round(0.1 * w), Math.round(q.x0 - 25 * d)), xs = q.e0 - 1;          // (the music's box leaves out small ink near the page's side, and names are small: a tenth of the width is looked at beyond it)
+      if (xs - lo < 3 || s1 <= s0) return;
+      const ww = xs - lo + 1, fill = Math.max(2, Math.round(0.6 * d));
+      const pieces = (r0, r1) => {          // the text-sized pieces of ink in rows r0 to r1, in page dots
+        const hh = r1 - r0 + 1, m = new Uint8Array(ww * hh), lab = new Int32Array(ww * hh), comps = [];
+        for (let y = 0; y < hh; y++) { let last = -1000; for (let x = 0; x < ww; x++) if (px[(r0 + y) * w + lo + x]) { if (x - last - 1 <= fill && last >= 0) for (let q2 = last + 1; q2 < x; q2++) m[y * ww + q2] = 1; m[y * ww + x] = 1; last = x; } }
+        for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) {
+          if (lab[y * ww + x] || !m[y * ww + x]) continue;
+          const id = comps.length + 1, c = { x0: x, x1: x, y0: y, y1: y }; comps.push(c); const st = [y * ww + x]; lab[st[0]] = id;
+          while (st.length) {
+            const i2 = st.pop(), cy = (i2 / ww) | 0, cx = i2 - cy * ww; if (cx < c.x0) c.x0 = cx; if (cx > c.x1) c.x1 = cx; if (cy < c.y0) c.y0 = cy; if (cy > c.y1) c.y1 = cy;
+            for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const ny = cy + oy, nx = cx + ox; if (ny < 0 || nx < 0 || ny >= hh || nx >= ww) continue; const j = ny * ww + nx; if (!lab[j] && m[j]) { lab[j] = id; st.push(j); } }
+          }
         }
-      }
-      const text = comps.filter(c => { const th = c.y1 - c.y0 + 1; return th >= 0.7 * d && th <= 3.2 * d; }).sort((a1, b1) => b1.x1 - a1.x1); let cur = ww;
+        return comps.filter(c => { const th = c.y1 - c.y0 + 1; return th >= 0.7 * d && th <= 3.2 * d; }).map(c => ({ x0: c.x0, x1: c.x1, y0: r0 + c.y0, y1: r0 + c.y1 }));
+      };
+      // the pieces in the staff's own rows, and the whole words that reach into them from just above or below (a measure number over the top line, measured whole)
+      const text = pieces(s0, s1).concat(pieces(Math.max(0, s0 - Math.round(2 * d)), Math.min(h - 1, s1 + Math.round(2 * d))).filter(c => c.y1 >= s0 && c.y0 <= s1)).sort((a1, c1) => c1.x1 - a1.x1); let cur = ww;
       for (const c of text) if (cur - c.x1 - 1 <= 4 * d) cur = Math.min(cur, c.x0);
       if (cur < ww) { q.e0 = Math.min(q.e0, lo + cur); q.lbl = true; any = true; }
     });
@@ -274,6 +287,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
 
 /* The whole measuring of one page, for a worker (it runs there with no outside names; the page's own thread draws the page and reads its pixels, nothing more).
    rgba: the page's pixels; k: how dark a dot must be, against the paper, to count as ink. The grey, the paper, the threshold, the music's box, the tilt, and the finder are the same steps the page's own thread took before. */
+const SYS_LEVEL = 0.2;          // degrees of tilt that the page is leveled for while measuring: less moves a staff line by under its own thickness across the page, and turning the picture only breaks its lines into steps
 function sysMeasure(rgba, w, h, k, diag, labels) {
   const px = new Uint8ClampedArray(rgba), g = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
@@ -282,7 +296,7 @@ function sysMeasure(rgba, w, h, k, diag, labels) {
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
   const sc = { w, h, ink, n }, reg = peInkBox(sc, 0);
   if (!reg) return { systems: [], staves: 0, d: 0, tilt: 0, bare: true };
-  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, tilt, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
+  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, Math.abs(tilt) >= SYS_LEVEL ? tilt : 0, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
   m.tilt = tilt; return m;
 }
 
@@ -424,7 +438,7 @@ const SYS = {
   lanes() { return clamp(Math.round((navigator.hardwareConcurrency || 2) / 3), 1, 3); },
   worker(k) {
     if (this.ws[k]) return this.ws[k];
-    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',sysDetectCore=' + sysDetectCore.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k,false,m.lab)});};';
+    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',SYS_LEVEL=' + SYS_LEVEL + ',sysDetectCore=' + sysDetectCore.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k,false,m.lab)});};';
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const w = this.ws[k] = new Worker(url); URL.revokeObjectURL(url);
     w.onmessage = e => { const f = this.pend.get(e.data.id); if (f) { this.pend.delete(e.data.id); f.res(e.data.r); } };

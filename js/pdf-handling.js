@@ -887,8 +887,8 @@ function peGutter(sc, reg) {                                      // within `reg
 }
 /* how far a page is tilted, in degrees (clockwise is positive): the turn that makes the rows of ink sharpest, which is what staff lines do when they are level */
 function peTilt(sc) {
-  const { w, h, ink } = sc, xs = [], ys = []; let step = Math.max(1, Math.floor(Math.sqrt(sc.n / 50000)));
-  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
+  const { w, h, ink } = sc, xs = [], ys = []; const step = Math.max(1, Math.floor(sc.n / 50000));          // every row is read and only the columns are thinned: skipping rows would put every dot of a level page into a few of the rows' bins and make level look sharpest
+  for (let y = 0; y < h; y++) for (let x = (y * 7) % step; x < w; x += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
   if (xs.length < 800) return { deg: 0, gain: 0 };
   const nb = h * 2, hist = new Float64Array(nb), score = d => { const a = d * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); hist.fill(0); for (let i = 0; i < xs.length; i++) { const yy = (ys[i] * c - xs[i] * s + h) | 0; if (yy >= 0 && yy < nb) hist[yy]++; } let t = 0; for (let i = 0; i < nb; i++) t += hist[i] * hist[i]; return t; };
   let best = 0, bs = -1; for (let d = -5; d <= 5.001; d += 0.5) { const sv = score(d); if (sv > bs) { bs = sv; best = d; } }
