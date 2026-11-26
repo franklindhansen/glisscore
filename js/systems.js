@@ -3,6 +3,17 @@
    Systems: finding each system (all its staves read together) on a page
    ==================================================================== */
 const SYS_W = 1600;          // the width a page is drawn at for this: staff lines on a dense score are only a few dots apart
+/* a page's own shape (width over height) once the PDF Editor has cropped and turned it */
+async function sysShape(sl) {
+  const pg = await S.pdf.doc.getPage(sl.src + 1), v = pg.getViewport({ scale: 1, rotation: pg.rotate || 0 }), c = sl.crop, a = v.width / v.height * (c ? (c[2] - c[0]) / (c[3] - c[1]) : 1);
+  return (sl.rot || 0) % 180 ? 1 / a : a;
+}
+/* a page as System shows it, the PDF Editor's edits and all (turned, cropped, leveled, cleaned, dimmed, in its own shape), drawn SYS_W wide for measuring; raw: its pixels only, for a worker */
+async function sysPicScan(idx, raw) {
+  const sl = S.pdf.slots[idx], w = SYS_W, h = Math.max(8, Math.round(w / await sysShape(sl))), cv = await renderPdfPage(S.pdf.doc, sl.src, w, h, sl.rot || 0, null, slotGeo(sl)), px = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  cv.width = cv.height = 0;          // only what was measured is kept
+  return raw ? { w, h, rgba: px.buffer } : peInk(px, w, h, 0.85);
+}
 
 /* The whole measurement, with no outside names, so the same text can run in a worker.
    ink: 1 where the page is dark (w by h); deg: the page's tilt, taken out for the measuring only (the page itself is never changed);
@@ -296,7 +307,14 @@ function sysMeasure(rgba, w, h, k, diag, labels) {
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
   const sc = { w, h, ink, n }, reg = peInkBox(sc, 0);
   if (!reg) return { systems: [], staves: 0, d: 0, tilt: 0, bare: true };
-  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, m = sysDetectCore(ink, w, h, Math.abs(tilt) >= SYS_LEVEL ? tilt : 0, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
+  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, lv = Math.abs(tilt) >= SYS_LEVEL ? tilt : 0, m = sysDetectCore(ink, w, h, lv, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
+  if (lv) {          // measured on the level picture, the systems and their staves are laid back on the page as it is shown: each box grows to hold its turned corners
+    const a = lv * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), cx = w / 2, cy = h / 2, cl = v => Math.min(1, Math.max(0, v));
+    const onPage = (l, t, r, b) => { const xs = [], ys = []; for (const [x, y] of [[l, t], [r, t], [l, b], [r, b]]) { const X = x * w - cx, Y = y * h - cy; xs.push((X * c - Y * s + cx) / w); ys.push((X * s + Y * c + cy) / h); } return [cl(Math.min(...xs)), cl(Math.min(...ys)), cl(Math.max(...xs)), cl(Math.max(...ys))]; };
+    m.systems.forEach(o => { [o.left, o.top, o.right, o.bottom] = onPage(o.left, o.top, o.right, o.bottom); });
+    for (let k = 1; k < m.systems.length; k++) { const A = m.systems[k - 1], B = m.systems[k]; if (A.bottom > B.top) A.bottom = B.top = (A.bottom + B.top) / 2; }          // two systems close together meet halfway, never overlap
+    (m.stv || []).forEach(q => { const e = onPage(q.e0, q.top, q.e1, q.bot); [q.x0, q.top, q.x1, q.bot] = onPage(q.x0, q.top, q.x1, q.bot); q.e0 = e[0]; q.e1 = e[2]; });
+  }
   m.tilt = tilt; return m;
 }
 
@@ -370,7 +388,7 @@ function sysSettle() {
   afterStructureChange(); onTurnsChanged();
 }
 /* The stops as they were, with their Selections copied by value, kept while pages are found again after an edit (and in a History step, so undo and redo can match too). */
-const sysStops = sp => sp.map(e => Object.assign(e.slice(), { b: e.b ? { top: e.b.top, bottom: e.b.bottom } : e.b, credits: e.credits, inlineCredits: e.inlineCredits, startCredits: e.startCredits }));
+const sysStops = sp => sp.map(e => Object.assign(e.slice(), { b: e.b ? { top: e.b.top, bottom: e.b.bottom } : e.b, cr: e.cr, credits: e.credits, inlineCredits: e.inlineCredits, startCredits: e.startCredits }));
 /* Turns placed by hand are about to lose their stops (a page is found again): keep the stops and the turns as they are, once, until finding ends. */
 function sysHoldTurns() {
   if (SYS.hold || !sysOn() || !S.turnsEdited || !S.spreads.length || S.turns.length !== S.spreads.length - 1) return;
@@ -414,6 +432,8 @@ function sysRetime(old, turns, ph) {
   S.turns = ns.slice(1); S.ph = np.slice(1); normalizeTurns(); S.turnsEdited = true;
 }
 /* which old stop each new stop of a page's block follows (-1 for none). A Selection that is the same object follows its own stop. A page found again has new Selections: the same number of systems follow in order; a different number, by overlap (at least half of the smaller, each old one used once, in order). */
+/* a Selection's top and bottom on the page before its crop (cr: the crop it was measured in) */
+const sysOnSrc = (b, cr) => cr ? [cr[1] + b.top * (cr[3] - cr[1]), cr[1] + b.bottom * (cr[3] - cr[1])] : [b.top, b.bottom];
 function sysMatch(old, o, r) {
   const out = []; let hit = 0;
   for (let j = r.i0; j <= r.i1; j++) { let f = -1; const bx = S.spreads[j].b; if (bx) for (let k = o.i0; k <= o.i1; k++) if (old[k].b === bx) f = k; out.push(f); if (f >= 0) hit++; }
@@ -424,8 +444,8 @@ function sysMatch(old, o, r) {
     const bx = S.spreads[j].b; if (!bx) continue;
     for (let k = k0; k <= o.i1; k++) {
       const ob = old[k].b; if (!ob) continue;
-      const ov = Math.min(ob.bottom, bx.bottom) - Math.max(ob.top, bx.top);
-      if (ov >= 0.5 * Math.min(ob.bottom - ob.top, bx.bottom - bx.top)) { out[j - r.i0] = k; k0 = k + 1; break; }
+      const [ot, obt] = sysOnSrc(ob, old[k].cr), [nt, nbt] = sysOnSrc(bx, S.spreads[j].cr), ov = Math.min(obt, nbt) - Math.max(ot, nt);          // compared on the page before its crop, so a crop that changes the frame still matches the same music
+      if (ov >= 0.5 * Math.min(obt - ot, nbt - nt)) { out[j - r.i0] = k; k0 = k + 1; break; }
     }
   }
   return out;
@@ -460,6 +480,8 @@ const SYS = {
 };
 /* what a page's systems depend on: the edits that change its picture (Crop, Re-kilter, tilt correction, turning) */
 const sysGeo = sl => [sl.src, sl.rot || 0, sl.crop ? sl.crop.join(',') : '', sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.half || ''].join('|');
+/* what a page's picture in System depends on: the same, plus the edits that change only how it looks (Clean, Dim, the watermark), which never move its systems */
+const sysLook = sl => [sysGeo(sl), sl.bg || 0, sl.sp || 0, dimKey(sl), S.pdf.wm && S.pdf.wm.on && !sl.nw ? JSON.stringify(S.pdf.wm) : ''].join('|');
 /* A page edited since its systems were found is found again and loses its hand marks; the toast names it. Untouched pages keep theirs. */
 function sysSync() {
   if (!S.pdf) return; const named = []; let gone = false;
@@ -527,14 +549,14 @@ function sysFromList(list) {
 function sysFresh() { const g = S.pdf ? S.pdf.gen || 0 : -1; if (SYS.gen !== g) { SYS.stop(); SYS.byPage.clear(); SYS.scan.clear(); SYS.hand.clear(); SYS.rev++; SYS.gen = g; } sysSync(); }
 /* why a page's staves joined or split, and what stopped each system's reach: a fresh measuring on this thread with the diagnostic on (nothing is kept; only checks use it) */
 async function sysDiagnose(idx) {
-  const slot = S.pdf.slots[idx], sc = await peScan(slot.src, SYS_W, null, 0.85, false, true);
+  const sc = await sysPicScan(idx, true);
   return sysMeasure(sc.rgba, sc.w, sc.h, 0.85, true, !!S.set.systemLabels);
 }
 /* one page: its systems as fractions of the page ({ systems, tilt, staves }), found once and kept */
 async function sysDetectPage(idx, lane) {
   sysFresh();
   const hit = SYS.byPage.get(idx); if (hit) return hit;
-  const tok = SYS.token, geo = sysGeo(S.pdf.slots[idx]), slot = S.pdf.slots[idx], draw = () => peScan(slot.src, SYS_W, null, 0.85, false, true), sc = await draw();
+  const tok = SYS.token, geo = sysGeo(S.pdf.slots[idx]), draw = () => sysPicScan(idx, true), sc = await draw();
   if (tok !== SYS.token) return null;
   const lab = !!S.set.systemLabels, m = await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab, again: async () => (await draw()).rgba, token: tok }, lane || 0);
   if (!m || tok !== SYS.token) return null;
@@ -585,7 +607,7 @@ function sysRestore(m) {
 }
 /* One page measured again as a calculation: nothing is replaced, the page's record and its Selections are left as they are. Resolves with the finder's answer, or null when it was stopped. */
 async function sysMeasureAgain(idx) {
-  sysFresh(); const tok = SYS.token, sl = S.pdf.slots[idx], draw = () => peScan(sl.src, SYS_W, null, 0.85, false, true), sc = await draw();
+  sysFresh(); const tok = SYS.token, draw = () => sysPicScan(idx, true), sc = await draw();
   return await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, again: async () => (await draw()).rgba, token: tok }, 0);
 }
 /* a page's staves with their reach (the finder's own measure, kept on the page's record): a page found by the finder has them already; a page restored from saved work measures them once */
@@ -611,16 +633,10 @@ async function sysEdgesInk(idx, top, bottom) {
   }
   return left < 0 ? [0, 1] : [left / w, (right + 1) / w];
 }
-/* a page's ink, taken level by the tilt the finder found (as the finder sees it, so marks and found systems share one frame), kept for the last few pages marked */
+/* a page's ink as it is shown (found systems are laid on the page as it is, so marks and found systems share one frame), kept for the last few pages marked */
 async function sysLevel(idx) {
   sysFresh(); const hit = SYS.scan.get(idx); if (hit) { SYS.scan.delete(idx); SYS.scan.set(idx, hit); return hit; }
-  const gen = SYS.gen, sc = await peScan(S.pdf.slots[idx].src, SYS_W, null, 0.85, false), r = SYS.byPage.get(idx), deg = r ? r.tilt || 0 : 0;
-  let out = sc;
-  if (Math.abs(deg) > 0.05) {
-    const { w, h, ink } = sc, lv = new Uint8Array(w * h), a = deg * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a), cx = w / 2, cy = h / 2;
-    for (let Y = 0; Y < h; Y++) for (let X = 0; X < w; X++) { const xx = X - cx, yy = Y - cy, sx = Math.round(xx * c - yy * sn + cx), sy = Math.round(xx * sn + yy * c + cy); if (sx >= 0 && sx < w && sy >= 0 && sy < h && ink[sy * w + sx]) lv[Y * w + X] = 1; }
-    out = { w, h, ink: lv };
-  }
+  const gen = SYS.gen, out = await sysPicScan(idx);
   if (gen === SYS.gen) { SYS.scan.set(idx, out); if (SYS.scan.size > 3) SYS.scan.delete(SYS.scan.keys().next().value); }
   return out;
 }
@@ -882,18 +898,15 @@ function sheetPaper(key) {
 const SYS_KEEP = 3, SYS_KEEP_PX = 48e6, SYS_PAGES = new Map(), SYS_DRAWING = new Map();
 function sysPagesClear() { SYS_PAGES.forEach(e => { e.cv.width = e.cv.height = 0; }); SYS_PAGES.clear(); SYS_DRAWING.clear(); }
 async function sysPageDraw(idx, s) {
-  const sl = S.pdf.slots[idx], geo = sysGeo(sl), gen = S.pdf.gen || 0, e = SYS_PAGES.get(sl.src);
+  const sl = S.pdf.slots[idx], geo = sysLook(sl), gen = S.pdf.gen || 0, e = SYS_PAGES.get(sl.src);
   if (e && e.geo === geo && e.gen === gen && e.s >= s * 0.999 && e.s <= s * 1.6) { SYS_PAGES.delete(sl.src); SYS_PAGES.set(sl.src, e); return e; }          // big enough to cut from, and not wastefully big
   const dk = sl.src + '|' + Math.round(s);
   if (SYS_DRAWING.has(dk)) return SYS_DRAWING.get(dk);
   const job = (async () => {
-    const page = await S.pdf.doc.getPage(sl.src + 1), rot = page.rotate || 0, v1 = page.getViewport({ scale: 1, rotation: rot }), pa = S.pdf.aspect, vp = page.getViewport({ scale: pa * s / v1.width, rotation: rot });
-    const cv = document.createElement('canvas'); cv.width = Math.max(2, Math.round(vp.width)); cv.height = Math.max(2, Math.round(vp.height));
-    const x = cv.getContext('2d', { alpha: false }); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height);
-    await page.render({ canvasContext: x, viewport: vp, background: '#ffffff' }).promise;
-    try { page.cleanup(); } catch (err) {}
+    const pa = S.pdf.aspect, wm = S.pdf.wm && S.pdf.wm.on && !sl.nw ? Object.assign({}, S.pdf.wm) : null;          // the page as the other layouts draw it: the PDF Editor's edits and the watermark
+    const W = Math.max(2, Math.round(pa * s)), cv = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));          // as wide as the score's page shape, in the page's own shape, as the finder read it
     const ent = { cv, s, geo, gen, paper: new Map() };
-    if (S.pdf.gen === gen && sysGeo(S.pdf.slots[idx] || sl) === geo) {
+    if (S.pdf.gen === gen && sysLook(S.pdf.slots[idx] || sl) === geo) {
       const old = SYS_PAGES.get(sl.src); if (old && old !== ent) old.cv.width = old.cv.height = 0;
       SYS_PAGES.delete(sl.src); SYS_PAGES.set(sl.src, ent);
       let px = 0; SYS_PAGES.forEach(q => { px += q.cv.width * q.cv.height; });
@@ -929,4 +942,4 @@ async function sysSheet(key, W, H) {
   return sysCompose(ent, f, W, H);
 }
 /* the kept drawing of a page, as it stands, with no waiting (null when there is none): the Letterbox's slide composes from it every frame */
-function sysKept(idx) { const sl = S.pdf && S.pdf.slots[idx], e = sl && SYS_PAGES.get(sl.src); return e && e.geo === sysGeo(sl) && e.gen === (S.pdf.gen || 0) ? e : null; }
+function sysKept(idx) { const sl = S.pdf && S.pdf.slots[idx], e = sl && SYS_PAGES.get(sl.src); return e && e.geo === sysLook(sl) && e.gen === (S.pdf.gen || 0) ? e : null; }

@@ -13,7 +13,7 @@ function syncFirstAlone() {
 function baseSpreads() {
   const pages = S.pdf ? S.pdf.keep : [], n = pages.length, out = [];
   if (!n) return out;
-  if (sysOn()) return pages.flatMap(p => sysBoxes(p).map((bx, k) => Object.assign([-1, sysKey(p, k)], { b: bx })));          // one entry per system, each carrying its Selection (b) so its turn can follow it
+  if (sysOn()) return pages.flatMap(p => sysBoxes(p).map((bx, k) => Object.assign([-1, sysKey(p, k)], { b: bx, cr: S.pdf.slots[p].crop || null })));          // one entry per system, each carrying its Selection (b) and the crop it is measured in (cr), so its turn can follow it
   if (soloOn()) return pages.map(p => [-1, p]);          // each page sits in the right-hand slot, which the layout centers
   if (firstAloneOn()) {
     out.push([-1, pages[0]]);
@@ -798,12 +798,16 @@ async function peScan(idx, width = 760, geo = null, k = 0.7, cache = true, raw =
   const cv = await renderPdfPage(S.pdf.doc, idx, w, h, 0, null, geo), px = cv.getContext('2d').getImageData(0, 0, w, h).data;
   cv.width = cv.height = 0;          // the picture is not kept, only what was measured; freeing it now stops Safari holding hundreds of them until it next collects
   if (raw) return { w, h, rgba: px.buffer, aspect: v.width / v.height };
+  const r = Object.assign(peInk(px, w, h, k), { aspect: v.width / v.height }); if (use) { PEA.cache.set(idx, r); if (PEA.cache.size > 10) PEA.cache.delete(PEA.cache.keys().next().value); } return r;
+}
+/* a picture's ink: the dots darker than k times the paper ({ w, h, ink, n }) */
+function peInk(px, w, h, k) {
   const g = new Uint8Array(w * h);
-  for (let i = 0, k = 0; i < g.length; i++, k += 4) g[i] = (px[k] * 77 + px[k + 1] * 150 + px[k + 2] * 29) >> 8;
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
   const hist = new Uint32Array(256); for (let i = 0; i < g.length; i++) hist[g[i]]++;
   let acc = 0, bg = 255; for (let t = 255; t >= 0; t--) { acc += hist[t]; if (acc > g.length * 0.08) { bg = t; break; } }          // the paper: bright, so the 92nd percentile
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
-  const r = { w, h, ink, n, aspect: v.width / v.height }; if (use) { PEA.cache.set(idx, r); if (PEA.cache.size > 10) PEA.cache.delete(PEA.cache.keys().next().value); } return r;
+  return { w, h, ink, n };
 }
 /* where the music is, as fractions of the page. Scans bring their own clutter, so before the box is drawn:
    1. dark bands along the edges (the scanner lid, shadows, a black border) are peeled off, edge by edge, while a line is mostly dark;

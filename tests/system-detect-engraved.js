@@ -8,7 +8,7 @@ const { PDFDocument, StandardFonts, rgb } = require('../vendor/pdf-lib.min.js');
 const fs = require('fs');
 const PW = 595, PH = 842, DOT = PW / 1600, D = 5.5, EPS = 0.01 * DOT;
 // the assertions known to fail on today's finder (their text), printed as TODO until the fix lands
-const TODO = new Set(['tilted scan in a black border: each selection holds its whole tilted system on the page as it is']);          // boxes are measured on the level picture, as hand marks are, and laid on the page as it is
+const TODO = new Set([]);
 const out = (tag, name, info) => console.log(tag + ' ' + name + (info ? ' — ' + info : ''));
 const chk = (name, pass, info = '', diag = '') => out(pass ? 'PASS' : TODO.has(name) ? 'TODO' : 'FAIL', name, pass ? '' : info + (diag ? '  ' + diag : ''));
 const r1 = v => Math.round(v * 100) / 100;

@@ -117,15 +117,15 @@ function tiltPage(doc) {          // two systems, the whole page turned 1.5 degr
   // saved work with no record of what was found: the page is measured again, and nothing else on it is replaced
   const saved = await p.evaluate(async f0 => {
     const r = SYS.byPage.get(1); delete r.auto; SYS.hand.add(1); r.systems = f0.map(b => ({ top: b[0], bottom: b[1], left: b[2], right: b[3] })); r.systems[r.systems.length - 1].bottom = Math.min(1, r.systems[r.systems.length - 1].bottom + 0.02);
-    const last = r.systems[r.systems.length - 1], n = r.systems.length, sc = window.peScan; let scans = 0; window.peScan = (...a) => { scans++; return sc(...a); };
-    const ok = await sysResetOne(1, last); window.peScan = sc; return { ok, scans, n: SYS.byPage.get(1).systems.length, same: SYS.byPage.get(1) === r, kept: !!r.auto };
+    const last = r.systems[r.systems.length - 1], n = r.systems.length, sc = window.sysPicScan; let scans = 0; window.sysPicScan = (...a) => { scans++; return sc(...a); };
+    const ok = await sysResetOne(1, last); window.sysPicScan = sc; return { ok, scans, n: SYS.byPage.get(1).systems.length, same: SYS.byPage.get(1) === r, kept: !!r.auto };
   }, f0);
   ok('with no record of what was found, one page is measured once and kept', saved.ok === true && saved.scans === 1 && saved.same && saved.kept, JSON.stringify(saved));
-  // a tilted page: a mark measures its ink the way the finder did, and the scan is kept between marks
+  // a tilted page: a mark measures its ink in the same frame as the finder's systems (the page as it is shown), and the scan is kept between marks
   await p.evaluate(() => selJump(sysKey(2, 0))); await p.waitForTimeout(600);
   const tb = await p.evaluate(() => { const r = SYS.byPage.get(2); return { tilt: r.tilt, n: r.systems.length, s: r.systems[0] }; });
   ok('the tilted page has its tilt and two systems', Math.abs(tb.tilt) > 0.5 && tb.n === 2, JSON.stringify(tb));
-  await p.evaluate(() => { window.__scans = 0; const o = peScan; peScan = (...a) => { window.__scans++; return o(...a); }; });
+  await p.evaluate(() => { window.__scans = 0; const o = sysPicScan; sysPicScan = (...a) => { window.__scans++; return o(...a); }; });
   const nudge = (dy) => p.evaluate(async dy => { const r = SYS.byPage.get(2), a = r.systems[0], pp = sysPush(r.systems.slice(), 'move', 0, dy); await sysPlace(2, pp.boxes, pp.out); return SYS.byPage.get(2).systems.find(s => s === a); }, dy);
   const m1 = await nudge(0.01);
   ok('a Selection moved on a tilted page lands on the same ink edges as the finder', m1 && Math.abs(m1.left - tb.s.left) < 0.012 && Math.abs(m1.right - tb.s.right) < 0.012, JSON.stringify([m1, tb.s]));
@@ -134,11 +134,10 @@ function tiltPage(doc) {          // two systems, the whole page turned 1.5 degr
   await p.evaluate(() => { delete SYS.byPage.get(2).stv; window.__scans = 0; });          // a page restored from saved work has no kept staves: it is measured once
   await nudge(0.01); await nudge(0.01);
   ok('a page with no kept staves is measured once for several moves', await p.evaluate(() => window.__scans === 1 && !!SYS.byPage.get(2).stv), String(await p.evaluate(() => window.__scans)));
-  const sharp = await p.evaluate(async () => {          // the tallest row of ink: staff lines are sharpest when the page is level
-    const peak = sc => { let m = 0; for (let y = 0; y < sc.h; y++) { let n = 0; for (let x = 0, i = y * sc.w; x < sc.w; x++, i++) n += sc.ink[i]; if (n > m) m = n; } return m; };
-    const lv = await sysLevel(2), raw = await peScan(S.pdf.slots[2].src, SYS_W, null, 0.85, false); return [peak(lv), peak(raw)];
+  const asShown = await p.evaluate(async () => {          // found systems are laid on the page as it is shown, so the ink a mark reads is the page as it is, not leveled
+    const lv = await sysLevel(2), raw = await peScan(S.pdf.slots[2].src, SYS_W, null, 0.85, false); let d = 0; for (let i = 0; i < raw.ink.length; i++) if (lv.ink[i] !== raw.ink[i]) d++; return { w: lv.w === raw.w, h: lv.h === raw.h, d };
   });
-  ok('the kept scan is levelled by the page tilt', sharp[0] > sharp[1] * 1.3, JSON.stringify(sharp));
+  ok('the kept scan is the page as it is shown', asShown.w && asShown.h && asShown.d === 0, JSON.stringify(asShown));
   ok('no page errors', errs.length === 0, errs.join(' | '));
   await b.close();
 })();

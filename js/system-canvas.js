@@ -228,17 +228,14 @@ function selSync(force) {
 }
 /* the whole page, drawn once at the size it needs and kept while the same page is shown */
 function selNeed(idx, hpx) {
-  const gen = S.pdf.gen || 0, want = gen + ':' + idx + '@' + hpx;
-  if (SEL.bmpIdx === idx && SEL.bmpGen === gen && SEL.bmpH >= hpx) return;
+  const gen = S.pdf.gen || 0, sl = S.pdf.slots[idx], look = sysLook(sl), want = gen + ':' + idx + ':' + look + '@' + hpx;
+  if (SEL.bmpIdx === idx && SEL.bmpGen === gen && SEL.bmpLook === look && SEL.bmpH >= hpx) return;
   if (SEL.want === want) return; SEL.want = want;
-  (async () => {
-    const sl = S.pdf.slots[idx], page = await S.pdf.doc.getPage(sl.src + 1), rot = page.rotate || 0, v1 = page.getViewport({ scale: 1, rotation: rot });
-    const vp = page.getViewport({ scale: S.pdf.aspect * hpx / v1.width, rotation: rot }), c = document.createElement('canvas');
-    c.width = Math.max(2, Math.round(vp.width)); c.height = Math.max(2, Math.round(vp.height));
-    const x = c.getContext('2d', { alpha: false }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    await page.render({ canvasContext: x, viewport: vp, background: '#ffffff' }).promise; try { page.cleanup(); } catch (e) {}
+  (async () => {          // the page as the video shows it, the PDF Editor's edits and all, in its own shape (as the finder read it)
+    const W = Math.max(2, Math.round(S.pdf.aspect * hpx)), wm = S.pdf.wm && S.pdf.wm.on && !sl.nw ? Object.assign({}, S.pdf.wm) : null;
+    const c = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));
     if (SEL.want !== want) return;
-    SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();
+    SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.bmpLook = look; SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();
   })().catch(e => { console.warn('Selector page draw failed', e); if (SEL.want !== want) return; SEL.want = ''; if (SEL.retry !== want) { SEL.retry = want; setTimeout(selPaint, 300); } });          // one retry, so a failed draw never leaves the pane grey
 }
 /* The page, plain: it fills the pane (one gap, `--pic-inset`; the strips float over it), the same size for every page. Each Selection is outlined (the current one bright, the others faint) and numbered in reading order. */
@@ -252,7 +249,7 @@ function selPaint() {
   SEL.geo = { u, ox, oy, idx, pa, w, h, box, k };
   selNeed(idx, Math.ceil(u / 200) * 200);
   g.clearRect(0, 0, w, h);
-  const found = SYS.byPage.has(idx) && !sysBusy(), ready = found && SEL.bmp && SEL.bmpIdx === idx && SEL.bmpGen === (S.pdf.gen || 0);          // while systems are found the selector waits with the preview, and both come up together
+  const found = SYS.byPage.has(idx) && !sysBusy(), ready = found && SEL.bmp && SEL.bmpIdx === idx && SEL.bmpGen === (S.pdf.gen || 0) && SEL.bmpLook === sysLook(S.pdf.slots[idx]);          // while systems are found the selector waits with the preview, and both come up together
   if (ready) { g.fillStyle = '#fff'; g.fillRect(X(0), Y(0), pa * u, u); g.drawImage(SEL.bmp, X(0), Y(0), pa * u, u); }
   else g.drawImage(selSoft(idx), X(0), Y(0), pa * u, u);          // not made or not found yet: the page's softened thumbnail, never a white sheet
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3b5bdb', r = SYS.byPage.get(idx), list = r && found ? r.systems : [];

@@ -94,30 +94,30 @@ const trio = (extra = {}) => ({ texts: [['Piano Trio', 220, 60, 28]], systems: [
 
   // the run: the named page first, kept results, a second run with nothing to do
   const run1 = await p.evaluate(async () => {
-    SYS.byPage.clear(); const seen = [], scans = []; const orig = window.peScan; window.peScan = function (i, ...r) { scans.push(i); return orig.call(this, i, ...r); };
+    SYS.byPage.clear(); const seen = [], scans = []; const orig = window.sysPicScan; window.sysPicScan = function (i, ...r) { scans.push(i); return orig.call(this, i, ...r); };
     const res = await sysDetectAll({ first: 4, onProgress: (d, n, i) => seen.push([d, n, i]) });
     const again = scans.length; const res2 = await sysDetectAll({ onProgress: () => {} });
-    window.peScan = orig; return { res, seen, scans, again, res2, after: scans.length, size: SYS.byPage.size };
+    window.sysPicScan = orig; return { res, seen, scans, again, res2, after: scans.length, size: SYS.byPage.size };
   });
   ok('every page is found, and the named page goes first', run1.res === true && run1.size === 9 && run1.scans[0] === 4, JSON.stringify(run1.seen));
   ok('progress counts up to the page total', run1.seen[run1.seen.length - 1][0] === 9 && run1.seen[run1.seen.length - 1][1] === 9);
   ok('a second run finds the work done and draws nothing', run1.res2 === true && run1.after === run1.again);
   // Stop: the worker ends at once, the pages found stay, and only the rest is done on the next run
   const st = await p.evaluate(async () => {
-    SYS.byPage.clear(); let stopped = false; const scans = []; const orig = window.peScan; window.peScan = function (i, ...r) { scans.push(i); return orig.call(this, i, ...r); };
+    SYS.byPage.clear(); let stopped = false; const scans = []; const orig = window.sysPicScan; window.sysPicScan = function (i, ...r) { scans.push(i); return orig.call(this, i, ...r); };
     const job = sysDetectAll({ first: 0, onProgress: (d) => { if (d === 2 && !stopped) { stopped = true; SYS.stop(); } } });
     const res = await job; const kept = SYS.byPage.size, worker = SYS.ws.some(Boolean); const n1 = scans.length;
-    const res2 = await sysDetectAll({}); window.peScan = orig; return { res, kept, worker: !!worker, res2, rest: scans.length - n1, size: SYS.byPage.size };
+    const res2 = await sysDetectAll({}); window.sysPicScan = orig; return { res, kept, worker: !!worker, res2, rest: scans.length - n1, size: SYS.byPage.size };
   });
   ok('Stop ends the run, and the worker with it', st.res === false && st.worker === false, JSON.stringify(st));
   ok('the pages found before Stop are kept', st.kept >= 1 && st.kept < 9, String(st.kept));
   ok('the next run does only the pages left', st.res2 === true && st.size === 9 && st.rest <= 9 - st.kept + 1, JSON.stringify(st));
   const rb = await p.evaluate(async () => {                       // a rebuild during a scan: the page being measured is dropped, not cached under the new numbers
     SYS.stop(); SYS.byPage.clear(); SYS.gen = null;
-    const orig = window.peScan; let release; const gate = new Promise(r => release = r);
-    window.peScan = async (...a) => { await gate; return orig(...a); };
+    const orig = window.sysPicScan; let release; const gate = new Promise(r => release = r);
+    window.sysPicScan = async (...a) => { await gate; return orig(...a); };
     const job = sysDetectAll({}); await new Promise(r => setTimeout(r, 50));
-    S.pdf.gen = (S.pdf.gen || 0) + 1; sysFresh(); release(); window.peScan = orig;
+    S.pdf.gen = (S.pdf.gen || 0) + 1; sysFresh(); release(); window.sysPicScan = orig;
     const res = await job; return { res, size: SYS.byPage.size, job: SYS.job };
   });
   ok('a rebuild during a scan drops the page being measured', rb.res === false && rb.size === 0 && rb.job === null, JSON.stringify(rb));
