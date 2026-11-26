@@ -840,8 +840,8 @@ function peInkBox(sc, pad, reg) {
 const peRegPx = (sc, reg) => reg ? [Math.max(0, Math.floor(reg[0] * sc.w)), Math.max(0, Math.floor(reg[1] * sc.h)), Math.min(sc.w, Math.ceil(reg[2] * sc.w)), Math.min(sc.h, Math.ceil(reg[3] * sc.h))] : [0, 0, sc.w, sc.h];
 /* how far the upright strokes (bar lines, stems) lean, clockwise positive; near `rigid` (the lines' own tilt) unless the strokes clearly line up better at another angle */
 function peLean(sc, rigid, reg) {
-  const { w, h, ink } = sc, xs = [], ys = [], R = peRegPx(sc, reg); const step = Math.max(1, Math.floor(Math.sqrt(sc.n / 50000)));
-  for (let y = R[1]; y < R[3]; y += step) for (let x = R[0]; x < R[2]; x += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
+  const { w, h, ink } = sc, xs = [], ys = [], R = peRegPx(sc, reg); const step = Math.max(1, Math.floor(sc.n / 50000));          // every column is read and only the rows are thinned: skipping columns made upright look sharpest on a dense page
+  for (let x = R[0]; x < R[2]; x++) for (let y = R[1] + (x * 7) % step; y < R[3]; y += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
   if (xs.length < 800) return { deg: rigid, gain: 0 };
   const nb = w * 2, hist = new Float64Array(nb), score = d => { const t = Math.tan(d * Math.PI / 180); hist.fill(0); for (let i = 0; i < xs.length; i++) { const xx = (xs[i] + ys[i] * t + w) | 0; if (xx >= 0 && xx < nb) hist[xx]++; } let q = 0; for (let i = 0; i < nb; i++) q += hist[i] * hist[i]; return q; };
   const s0 = score(rigid); let best = rigid, bs = s0;
@@ -862,8 +862,8 @@ function peWarp(sc, skew, vskew) {
 }
 /* the turn and the bend together: both are searched, one after the other a few times, for the setting that makes the rows of ink sharpest */
 function peFit(sc, reg) {
-  const { w, h, ink } = sc, xs = [], ys = [], R = peRegPx(sc, reg); const step = Math.max(1, Math.floor(Math.sqrt(sc.n / 50000)));
-  for (let y = R[1]; y < R[3]; y += step) for (let x = R[0]; x < R[2]; x += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
+  const { w, h, ink } = sc, xs = [], ys = [], R = peRegPx(sc, reg); const step = Math.max(1, Math.floor(sc.n / 50000));          // every row is read and only the columns are thinned, as peTilt does: skipping rows made level look sharpest on a dense page
+  for (let y = R[1]; y < R[3]; y++) for (let x = R[0] + (y * 7) % step; x < R[2]; x += step) if (ink[y * w + x]) { xs.push(x - w / 2); ys.push(y - h / 2); }
   if (xs.length < 800) return { a: 0, k: 0, gain: 0 };
   const nb = h * 2, hist = new Float64Array(nb);
   const score = (a, k) => { const r = a * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r); hist.fill(0); for (let i = 0; i < xs.length; i++) { const x1 = xs[i] * c + ys[i] * sn, y1 = ys[i] * c - xs[i] * sn, yy = (y1 - k * (y1 / h) * x1 + h) | 0; if (yy >= 0 && yy < nb) hist[yy]++; } let q = 0; for (let i = 0; i < nb; i++) q += hist[i] * hist[i]; return q; };
