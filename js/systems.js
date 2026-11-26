@@ -110,8 +110,9 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
   };
   const staves2 = [];
   for (let i = 0; i < P.length;) {
-    let st = five(i);
-    if (!st) { const f4 = four(i); st = f4 && !(five(i + 1) || tmpl(i + 1)) ? f4 : tmpl(i) || blob(i); }          // a stray stroke just above a staff is not the start of one
+    const wide = q => q && dRef && q.d > 2 * dRef;          // lines at more than twice the page's staff spacing are lines of several staves, with the ones between them lost: the staves are looked for at the page's spacing instead
+    let st = five(i); if (wide(st)) st = null;
+    if (!st) { const f4 = four(i); st = f4 && !wide(f4) && !(five(i + 1) || tmpl(i + 1)) ? f4 : tmpl(i) || blob(i); }          // a stray stroke just above a staff is not the start of one
     if (st) { staves2.push(st); i = st.next; } else i++;
   }
   staves.length = 0; staves2.forEach(q => staves.push(q));
