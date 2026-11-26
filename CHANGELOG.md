@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.50
+
+System finding now handles tilted scans, faded staff lines, and measure numbers above the staff.
+
 ## 1.2.49
 
 Shorter turn button labels, and the timeline buttons keep their order on small screens.
