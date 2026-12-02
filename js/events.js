@@ -13,7 +13,7 @@ async function handleFiles(files, onLane) {          // onLane: dropped on the a
   list.forEach(f => { const k = classify(f); if (k === 'pdf' && !pdf) pdf = f; else if (k === 'audio') audio.push(f); });
   if (!pdf && !audio.length) { toast(tx('app.badfile')); return; }
   if (pdf) await loadPdf(pdf);
-  if (audio.length) await (onLane && !pdf && S.audio ? addAudio(audio) : loadAudio(audio));
+  if (audio.length) await (onLane && !pdf && S.audio ? addAudio(audio) : replaceAudio(audio));
 }
 /* ====================================================================
    Removing files, tap-out mode, settings menu, export warning, full screen

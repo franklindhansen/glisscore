@@ -357,7 +357,9 @@ function boot() {
   $('#scScore').addEventListener('click', e => { if (!e.target.closest('button')) $('#pdfIn').click(); });
   $('#scAudio').addEventListener('click', e => { if (!e.target.closest('button')) $('#btnAudio2').click(); });
   $('#pdfIn').addEventListener('change', e => { if (e.target.files[0]) loadPdf(e.target.files[0]); e.target.value = ''; });
-  $('#audioIn').addEventListener('change', e => { if (e.target.files.length) loadAudio(Array.from(e.target.files)); e.target.value = ''; });
+  $('#audioIn').addEventListener('change', e => { if (e.target.files.length) replaceAudio(Array.from(e.target.files)); e.target.value = ''; });
+  $('#bAddAudio').addEventListener('click', () => $('#audioAddIn').click());
+  $('#audioAddIn').addEventListener('change', e => { if (e.target.files.length) addAudio(Array.from(e.target.files)); e.target.value = ''; });
   $('#bPlay').addEventListener('click', () => Transport.toggle());
   $('#bStart').addEventListener('click', () => { Transport.seek(S.vStart); TL.scroller.scrollLeft = 0; });
   $('#bTap').addEventListener('click', tapTurn);

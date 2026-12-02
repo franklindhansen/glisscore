@@ -35,6 +35,14 @@ function titleFlipMark() {
 }
 /* the file's name without its ending (the chip shows the start of it and the ending as the format) and the format in capitals */
 const fileBase = n => String(n || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');          // a chip names the file without its extension (the format is its own small word)
+/* A part's name already has its place in front ("1. Allegro"), so a number the file name starts with ("1. ", "01 ", "1 - ", "2_") is left out where parts are named; a name that is only that number keeps it, and a number that is part of the title stays ("1812 Overture", "2-Part Invention") */
+const partName = n => { const s = String(n || ''), b = fileBase(s), t = b.replace(/^\s*(?:\d{1,3}[.)](?:[\s_]+|(?=\p{L}))|\d{1,3}(?:\s+[-–—]\s+|_[\s_]*)|0\d{0,2}(?:\s+|[-–—]\s*))/u, ''); return /\p{L}/u.test(t) ? t + s.slice(b.length) : s; };
+/* the audio chip's name, its grey word, and the words said for it: one reading for the chip as it is built and as it follows the playhead */
+function audChipWords() {
+  const a = S.audio, many = !!a.srcs && a.srcs.length > 1, pt = audPartAt(S.time), live = many && a.parts ? audLive() : null, lone = !pt && live && live.length === 1 ? a.parts[live[0].j].n : null;          // several files: the chip names the part under the playhead, with its place ("2 / 3") where one file shows its format
+  const name = pt ? partName(pt.name) : lone ? partName(lone) : a.name;
+  return { name: fileBase(name), meta: pt ? peOf(pt.pos, pt.n) : audioFmt(lone || a.name), said: pt ? tx('aud.partname', { name, i: pt.pos, n: pt.n }) : name };
+}
 const chipDot = '<i class="chip-dot" aria-hidden="true"></i>';          // the quiet mark left of the editor glyph: this file has been edited
 const audioFmt = n => { const m = /\.([A-Za-z0-9]{1,5})$/.exec(n || ''); return m ? m[1].toUpperCase() : 'Audio'; };
 /* a button that shows progress keeps one width for every text it can carry, so a changing number never makes it shift or resize. Buttons that stand together (peers) share one width: the widest any of them can reach */
@@ -80,9 +88,9 @@ function setChips() {
   if (!S.audio && busyMsg && busyKind === 'audio' && S.pdf) { h += holder('audio', busyName); seenNow.audio = busyName; }          // with no score the progress is on the Open audio button instead, and the chip appears when the sound is ready
   if (S.audio) {
     const aEdited = typeof aeFromApp === 'function' && (!aeSame(aeFromApp(), AE_DEFAULT) || (!!S.audio.srcs && !partsSame(S.set.parts, partsAll(S.audio.srcs))));          // the applied sound settings, trim, or fades differ from how the file came in
-    const pt = audPartAt(S.time), lone = !pt && S.audio.srcs && S.audio.srcs.length > 1 && S.audio.parts && audLive().length === 1 ? S.audio.parts[audLive()[0].j].n : S.audio.name, shown = pt ? pt.name : lone, said = pt ? tx('aud.partname', { name: pt.name, i: pt.pos, n: pt.n }) : lone;          // several files: the chip names the part under the playhead, with its place ("2 / 3") where one file shows its format
+    const { name, meta, said } = audChipWords();
     h += '<div class="chip' + fresh('audio', S.audio.name) + settled('audio') + '" data-k="audio"><button class="chip-icon" type="button" data-remove="audio" aria-label="Remove audio" title="Remove audio"><span class="ic">' + svgIcon.audio + '</span><span class="x">' + xIcon + '</span></button>'
-      + '<button class="chip-main" type="button" data-audio title="' + esc(said) + '. Click to open the Audio Editor." aria-label="' + esc(said) + (aEdited ? ', edited' : '') + '. Open the Audio Editor"><span class="chip-label"><span class="chip-name">' + esc(fileBase(shown)) + '</span><small class="chip-meta">' + esc(pt ? peOf(pt.pos, pt.n) : audioFmt(lone)) + '</small></span>' + (aEdited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
+      + '<button class="chip-main" type="button" data-audio title="' + esc(said) + '. Click to open the Audio Editor." aria-label="' + esc(said) + (aEdited ? ', edited' : '') + '. Open the Audio Editor"><span class="chip-label"><span class="chip-name">' + esc(name) + '</span><small class="chip-meta">' + esc(meta) + '</small></span>' + (aEdited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
   }
   const oldW = {}; el.querySelectorAll('.chip.busy').forEach(c => { oldW[c.dataset.k] = c.getBoundingClientRect().width; });
   el.innerHTML = h; seen.pdf = S.pdf ? S.pdf.name : (seenNow.pdf || null); seen.audio = S.audio ? S.audio.name : (seenNow.audio || null);
@@ -151,7 +159,7 @@ function pageWaitSync() {
 let busyMsg = '';
 let busyKind = '', busyName = '', busyFrac = null;
 let busySweepT0 = 0;          // when the chip's bar began to sweep: the chip is rebuilt on each change, and the new bar picks the sweep up where it was
-function setBusy(m, kind, name, frac) { busyMsg = m; busyKind = m ? kind || '' : ''; busyName = m ? name || '' : ''; busyFrac = m && frac != null ? frac : null; busySweepT0 = m && busyFrac == null ? busySweepT0 || performance.now() : 0; setChips(); syncAudioCard(); }
+function setBusy(m, kind, name, frac) { busyMsg = m; busyKind = m ? kind || '' : ''; busyName = m ? name || '' : ''; busyFrac = m && frac != null ? frac : null; busySweepT0 = m && busyFrac == null ? busySweepT0 || performance.now() : 0; setChips(); syncAudioCard(); syncAddAudio(); }
 /* move the busy chip's bar without rebuilding the chip (null = no measurable progress, the bar just slides) */
 function setBusyFrac(f) { busyFrac = f; busySweepT0 = f == null ? busySweepT0 || performance.now() : 0; syncAudioCard(); const bar = document.querySelector('#chips .busybar'); if (!bar) return; if (f == null) sweepStart(bar, busySweepT0); else sweepStop(bar); if (f != null) bar.firstElementChild.style.width = Math.round(clamp(f, 0, 1) * 100) + '%'; }
 /* Before a score is loaded the intro text carries the Open buttons; afterwards they live in the header and say Change */
@@ -159,13 +167,20 @@ function setBusyFrac(f) { busyFrac = f; busySweepT0 = f == null ? busySweepT0 ||
 function setStatus(sel, done, yes, no) {
   const el = $(sel); el.classList.toggle('done', done); el.title = done ? yes : no; el.setAttribute('aria-label', done ? yes : no);          // the tile's words never change (they fit and never jump); its mark says whether it is loaded, and the tooltip and screen readers say so in words
 }
+/* Add audio (the timeline bar): there only for a recording that parts can be added to, greyed while sound loads */
+function syncAddAudio() {
+  const b = $('#bAddAudio'); if (!b) return; const show = !!(S.audio && S.audio.srcs), wait = !!busyMsg && busyKind === 'audio', was = b.hidden;
+  b.hidden = !show; b.disabled = wait; b.title = tx(wait ? 'aud.add.wait' : 'aud.add.tip');
+  if (was !== b.hidden) tlBarFit();
+}
 function updateFileButtons() {
   titleFlipMark();
   const pdf = !!S.pdf, aud = !!S.audio;
   $('#btnPdf').hidden = $('#btnAudio').hidden = !pdf;
   $('#btnPdf').lastElementChild.textContent = 'Change PDF';
-  $('#btnAudio').lastElementChild.textContent = aud ? 'Change Audio' : 'Open Audio';
-  $('#btnPdf').title = 'Change PDF'; $('#btnAudio').title = aud ? 'Change Audio' : 'Open Audio';
+  $('#btnAudio').lastElementChild.textContent = aud ? 'Change audio' : 'Open audio';
+  $('#btnPdf').title = 'Change PDF'; $('#btnAudio').title = aud ? 'Change audio' : 'Open audio';
+  syncAddAudio();
   $('#btnPdf2').textContent = pdf ? 'Change PDF' : 'Open PDF';
   syncAudioCard(); $('#scAudio').classList.toggle('on', aud);
   $('#scAudT').textContent = aud ? audName() : 'Audio editor'; $('#scAudD').textContent = aud ? fmt(S.audio.duration) + ' loaded. Edit it here, or add a score to make a video.' : 'Clean up noise, shape the sound, trim, and export. No score needed.';
@@ -249,8 +264,8 @@ function updateTimeUI(force) {
 function chipPartSync() {
   if (!S.audio) return; const pt = audPartAt(S.time), key = pt ? pt.j + '/' + pt.n : '', el = document.querySelector('#chips .chip[data-k=audio]'); if (!el || el._part === key) return; el._part = key;
   const b = el.querySelector('.chip-main'), nm = el.querySelector('.chip-name'), mt = el.querySelector('.chip-meta'); if (!b || !nm || !mt) return;
-  const said = pt ? tx('aud.partname', { name: pt.name, i: pt.pos, n: pt.n }) : S.audio.name, edited = !!el.querySelector('.chip-dot');
-  nm.textContent = fileBase(pt ? pt.name : S.audio.name); mt.textContent = pt ? peOf(pt.pos, pt.n) : audioFmt(S.audio.name); b.title = said + '. Click to open the Audio Editor.'; b.setAttribute('aria-label', said + (edited ? ', edited' : '') + '. Open the Audio Editor');
+  const w = audChipWords(), edited = !!el.querySelector('.chip-dot');
+  nm.textContent = w.name; mt.textContent = w.meta; b.title = w.said + '. Click to open the Audio Editor.'; b.setAttribute('aria-label', w.said + (edited ? ', edited' : '') + '. Open the Audio Editor');
 }
 function followPlayhead() {
   const x = t2x(S.time), sc = TL.scroller;

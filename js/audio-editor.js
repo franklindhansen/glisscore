@@ -800,7 +800,7 @@ function aeSeams(c, Hc, C) {
     if (!several) return;
     if (k) { c.fillStyle = C.line; c.fillRect(Math.round(xa), top, 1, hh); }
     c.save(); c.beginPath(); c.rect(Math.max(0, xa), AE_RULER, Math.max(0, Math.min(xb, AE.cw) - Math.max(0, xa)), Hc - AE_RULER); c.clip();
-    c.fillStyle = C.muted; c.fillText((k + 1) + '. ' + fileBase(S.audio.parts[j].n), Math.max(xa, 0) + cvNum('--gap-head'), AE_RULER + cvNum('--gap-label') + 2); c.restore();
+    c.fillStyle = C.muted; c.fillText((k + 1) + '. ' + fileBase(partName(S.audio.parts[j].n)), Math.max(xa, 0) + cvNum('--gap-head'), AE_RULER + cvNum('--gap-label') + 2); c.restore();
   });
   c.restore();
   const grips = aeSeamGrips(), pps = (aeW() - 2 * AE_PAD) / (AE.rhi - AE.rlo);

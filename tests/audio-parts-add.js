@@ -1,0 +1,44 @@
+// Several audio files, the three ways in: Add audio in the timeline bar adds the files as the last parts, opening audio over several parts asks first, and a number a file name starts with is not shown beside the part's own number.
+// Run with: zsh tests/run-all.sh audio-parts-add
+const { chromium } = require('playwright-core');
+const { wavFile } = require('./lib/wav.js');
+const FX = process.env.S || 'tests/fixtures';
+const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + name + (info ? ' — ' + info : ''));
+const pay = f => ({ name: f.name, mimeType: f.mimeType, buffer: f.buffer });
+const file = (n, hz) => pay(wavFile(n, { sr: 44100, ch: 1, sec: 2, freq: hz }));
+(async () => {
+  const b = await chromium.launch(), errs = [];
+  const p = await b.newPage({ viewport: { width: 1300, height: 900 } }); p.setDefaultTimeout(30000); p.on('pageerror', e => errs.push(e.message));
+  await p.goto('http://localhost:' + (process.env.PORT || 8123) + '/index.html?disk=0');
+  const idle = () => p.waitForFunction(() => S.audio && !busyMsg).then(() => p.waitForTimeout(500));
+  const parts = () => p.evaluate(() => audLive().map(({ it }) => 0).length);
+  const add = () => p.evaluate(() => { const b = document.querySelector('#bAddAudio'); return { hidden: b.hidden, disabled: b.disabled, text: b.textContent, title: b.title }; });
+  ok('with no audio there is no Add audio', (await add()).hidden);
+  await p.setInputFiles('#audioIn', [file('1. Opening.wav', 330)]); await idle();
+  let a = await add(); ok('with audio (and no score) Add audio shows', !a.hidden && !a.disabled && a.text === 'Add audio', JSON.stringify(a));
+  await p.setInputFiles('#audioIn', [file('1. Opening.wav', 330)]); await idle();
+  ok('one part is replaced without a question', await p.evaluate(() => document.querySelector('#warnDlg').hidden));
+  await p.setInputFiles('#pdfIn', FX + '/score.pdf'); await p.waitForFunction(() => S.pdf && S.spreads.length);
+  await p.setInputFiles('#audioAddIn', [file('02 Slow air.wav', 440), file('3 - Finale.wav', 550)]); await p.waitForFunction(() => audLive().length === 3 && !busyMsg); await p.waitForTimeout(400);
+  ok('Add audio adds the files as the last parts', await parts() === 3);
+  const names = await p.evaluate(() => { TL.ctx2 = 0; const c = TL.sc.getContext('2d'); return audLive().map(({ j }) => partLabel(c, j, 0, 2000).text); });
+  ok('a part is numbered once', JSON.stringify(names) === JSON.stringify(['1. Opening', '2. Slow air', '3. Finale']), JSON.stringify(names));
+  const kept = await p.evaluate(() => ['1812 Overture.wav', '24 Preludes.wav', '3 Gymnopédies.wav', '2-Part Invention.wav', '01.wav', '1.Allegro.wav', '2_Largo.wav', '01 - Presto.wav'].map(partName));
+  ok('numbers that belong to a title stay', JSON.stringify(kept) === JSON.stringify(['1812 Overture.wav', '24 Preludes.wav', '3 Gymnopédies.wav', '2-Part Invention.wav', '01.wav', 'Allegro.wav', 'Largo.wav', 'Presto.wav']), JSON.stringify(kept));
+  const chip = await p.evaluate(() => document.querySelector('#chips .chip[data-k=audio] .chip-name').textContent);
+  ok('the chip names the part without its number', chip === 'Opening', chip);
+  const warn = () => p.evaluate(() => { const d = document.querySelector('#warnDlg'); return { open: !d.hidden, title: warnTitle.textContent, msg: warnMsg.textContent, yes: warnYes.textContent, no: warnNo.textContent }; });
+  await p.setInputFiles('#audioIn', [file('Other.wav', 220)]); await p.waitForTimeout(500);
+  let w = await warn(); ok('opening over several parts asks', w.open && w.title === 'Replace audio?' && w.msg === 'Replaces all 3 parts. Undo can’t bring them back.' && w.yes === 'Replace' && w.no === 'Go back', JSON.stringify(w));
+  await p.click('#warnNo'); await p.waitForTimeout(600); ok('Go back keeps the parts', await parts() === 3);
+  await p.evaluate(async () => { const r = [new File([new Uint8Array(44)], 'x.wav', { type: 'audio/wav' })]; handleFiles(r); }); await p.waitForTimeout(500);
+  ok('a drop elsewhere asks too', (await warn()).open); await p.click('#warnNo'); await p.waitForTimeout(500);
+  await p.evaluate(() => setBusy('Listening…', 'audio', 'x', 0)); a = await add();
+  ok('Add audio is greyed while audio loads, and says why', a.disabled && a.title === 'Available once audio is loaded.', JSON.stringify(a));
+  await p.evaluate(() => setBusy(''));
+  await p.setInputFiles('#audioIn', [file('Other.wav', 220)]); await p.waitForTimeout(500); await p.click('#warnYes'); await p.waitForFunction(() => audLive().length === 1 && !busyMsg);
+  ok('Replace replaces the audio', await parts() === 1);
+  ok('the header says "Change audio"', await p.evaluate(() => document.querySelector('#btnAudio').textContent.trim() === 'Change audio'));
+  ok('no page errors', !errs.length, errs.join(' | '));
+  await b.close();
+})();

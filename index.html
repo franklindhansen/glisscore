@@ -97,7 +97,7 @@
     <div class="chips" id="chips"></div>
     <!-- ----- BUTTONS: Open PDF + Audio ----- -->
     <button class="btn" id="btnPdf" type="button" hidden><svg data-icon="pdf"></svg><span>Open PDF</span></button>
-    <button class="btn" id="btnAudio" type="button" hidden><svg data-icon="audio"></svg><span>Open Audio</span></button>
+    <button class="btn" id="btnAudio" type="button" hidden><svg data-icon="audio"></svg><span>Open audio</span></button>
     </div>
     <!-- ----- BUTTON + MENU: Settings (About, How it works, Import / Export, Keyboard shortcuts, Restore defaults) ----- -->
     <div class="menu-wrap">
@@ -114,6 +114,7 @@
     <input type="file" id="pdfIn" accept="application/pdf,.pdf" hidden>
     <input type="file" id="settingsIn" accept=".txt,.json,text/plain,application/json" hidden>
     <input type="file" id="audioIn" multiple accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.aif,.aiff,.flac,.ogg,.oga,.opus,.caf,.wma,.mp4,.mov" hidden>
+    <input type="file" id="audioAddIn" multiple accept="audio/*,.mp3,.wav,.wave,.m4a,.aac,.aif,.aiff,.flac,.ogg,.oga,.opus,.caf,.wma,.mp4,.mov" hidden>
   </header>
 
 
@@ -522,6 +523,7 @@
         <button class="info-i" type="button" aria-label="About the timeline" aria-expanded="false">i</button>
         <p class="hint" id="tlHint"></p>
       </div>
+      <button class="btn small tl-add" id="bAddAudio" type="button" hidden>Add audio</button>
       <span class="hist-wrap btn-group">
         <button class="btn small" id="bUndo" type="button" disabled title="Undo last change (Cmd/Ctrl+Z)" aria-label="Undo"><span class="hw">Undo</span><svg class="hi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
         <span class="vsep" aria-hidden="true"></span>
@@ -615,7 +617,7 @@
           <h4>Re-size</h4><p>Fit every page to one size.</p>
           <h4>Watermark</h4><p>Print text across chosen pages.</p>
         </div></details></section>
-      <section><h3>Audio</h3><p>Your browser reads the audio, and the waveform is measured on your device. What you hear while editing is what you export. Long recordings are kept in your browser’s private file storage, so they don’t have to fit in memory.</p>
+      <section><h3>Audio</h3><p>Your browser reads the audio, and the waveform is measured on your device. What you hear while editing is what you export. Long recordings are kept in your browser’s private file storage, so they don’t have to fit in memory. Several files opened together are joined, and <span class="hb">Add audio</span> puts more after the last one.</p>
         <details class="how-d"><summary>How the Audio Editor works</summary><div class="how-in">
           <p>Click the file’s name at the top to open it. Make your changes, then press <span class="hb primary">Done</span> to apply them. Sound runs through the modules from top to bottom. A lit module is active. <span class="hb sw">Bypass</span> takes out only the open module, and it stays out of the saved sound and the exports until you switch it back on.</p>
           <h4>Noise reduction</h4><p>Banish hiss, hum, or room tone. <span class="hb primary">Learn</span> from a noise-only selection. <span class="hb">Auto</span> finds the stretch for you. <span class="hb">Manual</span> lets you pick it yourself.</p>

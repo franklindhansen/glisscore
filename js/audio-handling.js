@@ -948,13 +948,19 @@ async function addAudio(input) {
     const audio = await buildAudio(srcs, parts, live); live();
     pushHistory(); TL.pm = null; audioSwapIn(audio, false); S.set.audioKey = setKeyOf(srcs); saveSettings(); onTrimChanged(); updateButtons();
     const many = files.length > 1, warn = add.map(x => x.warn.map(t => (srcs.length > 1 ? tx('aud.in', { name: x.name }) + ' ' : '') + t).join(' ')).filter(Boolean).join(' ');
-    toast((many ? tx('aud.added.many', { n: files.length }) : tx('aud.added', { i: audLive().length, name: fileBase(files[0].name) })) + (warn ? ' ' + warn : '') + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
+    toast((many ? tx('aud.added.many', { n: files.length }) : tx('aud.added', { i: audLive().length, name: fileBase(partName(files[0].name)) })) + (warn ? ' ' + warn : '') + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
   } catch (e) {
     if (e === STALE) return;
     console.error(e);
     if (onDisk && !DISK.meta) { try { await DISK.join(have, S.set.parts, a0.name); } catch (er) { console.error(er); } }          // the store was reset to take the new files: the recording as it was is joined again
     toast(loadSourcesDisk.full ? tx('aud.nofit', { name: loadSourcesDisk.full }) : tx('aud.readfail'), 'long');
   } finally { if (mine === loadSeq) setBusy(''); }
+}
+/* Opening audio over a recording of several parts asks first: the parts and their edits are replaced, and Undo does not bring them back. A first load and a drop on the audio lane do not come through here. */
+async function replaceAudio(files) {
+  const n = S.audio && S.audio.parts ? audLive().length : 0;
+  if (n > 1 && !await askWarn(tx('aud.replace.title'), tx('aud.replace.msg', { n }), tx('aud.replace.yes'))) return;
+  return loadAudio(files);
 }
 async function loadAudio(input) {
   Transport.setRate(1);          // new sound starts at normal speed

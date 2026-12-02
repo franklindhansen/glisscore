@@ -1000,16 +1000,17 @@ input.switch:checked:not(:disabled):active::before{transform:translateX(11px)}
 .tl-bar.tl-ico .hist-wrap .hw{display:none}
 .tl-bar.tl-ico .hist-wrap .hi{display:block;width:var(--icon-m);height:var(--icon-m)}
 .tl-bar.tl-ico .hist-wrap>.btn{padding:0 var(--gap-tight)}
-.tl-bar.tl-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf . his" "trn trn trn zm";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
+.tl-bar.tl-rows{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-template-areas:"ttl inf add his" "trn trn trn zm";align-items:center;gap:var(--gap-head);padding:var(--gap-head) var(--gap-field);min-height:0}
 .tl-bar.tl-rows h2{grid-area:ttl}
 .tl-bar.tl-rows .tl-info{grid-area:inf;margin:0}
+.tl-bar.tl-rows .tl-add{grid-area:add;justify-self:end}
 .tl-bar.tl-rows .hist-wrap{grid-area:his;justify-self:end}
 .tl-bar.tl-rows .tl-turns{grid-area:trn;justify-self:start}
 .tl-bar.tl-rows .zoom{grid-area:zm;justify-self:end;min-width:0}
 .tl-bar.tl-rows .hist.up{left:auto;right:0}
 .tl-bar.tl-rows .tl-turns>.btn{padding:0 var(--gap-label)}
 @container tl (max-width:360px){
-  .tl-bar.tl-rows{grid-template-areas:"ttl inf . his" "trn trn trn trn" "zm zm zm zm"}          /* three rows: the title and history icons, the turn tools, the zoom. One row for all of them overlapped the title and its (i) at 300px */
+  .tl-bar.tl-rows{grid-template-areas:"ttl inf . his" "trn trn trn trn" "zm zm zm add"}          /* three rows: the title and history icons, the turn tools, the zoom. One row for all of them overlapped the title and its (i) at 300px */
   .tl-bar.tl-rows .tl-turns{justify-self:stretch;display:flex}
   .tl-bar.tl-rows .tl-turns>.btn{flex:1 1 auto}
   .tl-bar.tl-rows .zoom{justify-self:stretch}

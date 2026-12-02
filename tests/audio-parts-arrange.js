@@ -128,7 +128,7 @@ const pay = f => ({ name: f.name, mimeType: f.mimeType, buffer: f.buffer });
     await p.evaluate(() => undo()); await p.waitForTimeout(1000); await p.evaluate(() => undo()); await p.waitForTimeout(1200); s = await state(p);
     ok('Undo takes the added parts away again (' + path + ')', s.names.join() === 'A.wav,B.wav,C.wav', s.names.join());
     // a drop anywhere else replaces the audio
-    await drop(p, [D], 50, 60); await p.waitForFunction(() => S.set.parts.length === 1 && S.set.parts[0].n === 'D.wav' && !document.body.classList.contains('busy'), null, { timeout: 20000 }); s = await state(p);
+    await drop(p, [D], 50, 60); await p.click('#warnYes'); await p.waitForFunction(() => S.set.parts.length === 1 && S.set.parts[0].n === 'D.wav' && !document.body.classList.contains('busy'), null, { timeout: 20000 }); s = await state(p);
     ok('a drop elsewhere replaces the audio as before (' + path + ')', s.names.join() === 'D.wav' && s.live === 1, s.names.join());
     await p.close();
   }

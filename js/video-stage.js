@@ -1165,7 +1165,7 @@ function tlWaveCols(c, pk, G, cap, wp, endX, x0, x1, cy, half, sh = 0) {
 /* A part's label: its place in the recording and its file's name ("1. Allegro"). The name shortens to fit the block, never the number; the hovered part leaves room after it for its × */
 function partLabel(c, j, x0, x1) {
   const pre = partNo(j) + '. ', x = Math.max(x0 + 7, 7) + 1; c.font = tlFont.label();
-  const room = x1 - x - cvNum('--gap-head') - (j === TL.hoverPart ? cvNum('--erase-x') + cvNum('--gap-tight') : 0); let name = fileBase(S.audio.parts[j].n);
+  const room = x1 - x - cvNum('--gap-head') - (j === TL.hoverPart ? cvNum('--erase-x') + cvNum('--gap-tight') : 0); let name = fileBase(partName(S.audio.parts[j].n));
   while (name.length > 1 && c.measureText(pre + name).width > room) name = name.slice(0, -2) + '…';
   const text = pre + name; return { x, text, w: c.measureText(text).width };
 }
@@ -1807,7 +1807,7 @@ function partXPlace() {
   const [a, b] = audPartBlock(it), x0 = t2x(a), x1 = Math.min(t2x(b), TL.vw), r = cvNum('--erase-x'), gap = cvNum('--gap-tight'), c = TL.ctx;          // just after the label, centered on its line (on the height of its figures, which every label starts with)
   c.save(); c.textBaseline = 'top'; const L = partLabel(c, j, x0, x1), m = c.measureText('0'), cx = L.x + L.w + gap + r / 2, cy = TL.waveY + TL_PAD + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2; c.restore();
   if (cx + r / 2 > x1 - cvNum('--gap-head') / 2 || !partWords(x0, t2x(b))) { if (!PART_X.hidden) PART_X.hidden = true; return; }          // only beside a label that is drawn
-  const name = S.audio.parts[j].n, tip = tx('aud.part.x'), aria = tx('aud.part.x.aria', { name: fileBase(name) });
+  const name = S.audio.parts[j].n, tip = tx('aud.part.x'), aria = tx('aud.part.x.aria', { name: fileBase(partName(name)) });
   if (PART_X.title !== tip) PART_X.title = tip; if (PART_X.getAttribute('aria-label') !== aria) PART_X.setAttribute('aria-label', aria);
   PART_X.hidden = false; PART_X.style.transform = 'translate(' + (cx + TL.scroller.scrollLeft).toFixed(1) + 'px,' + cy.toFixed(1) + 'px)';
 }
