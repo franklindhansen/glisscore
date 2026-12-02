@@ -239,12 +239,30 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels, bend) {
   };
   // 4. how far each system reaches
   const blank = Math.max(2, W * 0.006);
-  const valley = (a, b, d) => {                       // where the ink between two systems goes from one to the other: halfway between their staves, moved to the nearest blank row within a staff space so no line of text is cut
-    const m = Math.round((a + b) / 2);
-    if (rc[m] <= blank) return m;
+  const trail = (from, to, x0, x1) => {          // the last row, going from a staff line toward another, that ink joined to that line gets to (a stem, a ledger note)
+    const dir = to > from ? 1 : -1, lo = Math.max(1, Math.round(x0)), hi = Math.min(w - 2, Math.round(x1));
+    let live = new Uint8Array(w), next = new Uint8Array(w), last = from;
+    for (let x = lo; x <= hi; x++) live[x] = px[from * w + x];
+    for (let y = from + dir; dir * (to - y) >= 0; y += dir) {
+      let any = 0;
+      for (let x = lo; x <= hi; x++) any |= next[x] = px[y * w + x] && (live[x - 1] | live[x] | live[x + 1]) ? 1 : 0;
+      if (!any) break;
+      last = y; [live, next] = [next, live];
+    }
+    return last;
+  };
+  const valley = (A, B) => {                       // where the ink between two systems goes from one to the other: halfway between their staves, moved to the nearest blank row within a staff space so no line of text is cut
+    const a = A[A.length - 1].bot, b = B[0].top, d = B.reduce((t, q) => t + q.d, 0) / B.length;
+    let m = Math.round((a + b) / 2);
     const r = Math.round(d);
-    for (let k = 1; k <= r; k++) { if (rc[m - k] <= blank) return m - k; if (rc[m + k] <= blank) return m + k; }
-    return m;
+    if (rc[m] > blank) for (let k = 1; k <= r; k++) { if (rc[m - k] <= blank) { m -= k; break; } if (rc[m + k] <= blank) { m += k; break; } }
+    // two thin stems pass for a blank row: a cut that falls across ink hanging from one system moves to the room between the two systems' ink
+    const x0 = Math.max(Math.min(...A.map(q => q.x0)), Math.min(...B.map(q => q.x0))), x1 = Math.min(Math.max(...A.map(q => q.x1)), Math.max(...B.map(q => q.x1)));
+    const tail = trail(Math.round(a), Math.round(b), x0, x1), head = trail(Math.round(b), Math.round(a), x0, x1), room = Math.max(2, Math.ceil(0.2 * d));
+    if ((m > tail && m < head) || head - tail <= 2 * room) return m;
+    const mid = Math.round((tail + head) / 2);
+    for (let k = 0; k <= (head - tail) / 2 - room; k++) { if (rc[mid - k] <= blank) return mid - k; if (rc[mid + k] <= blank) return mid + k; }
+    return m;          // no blank row between them (their ink is interleaved): moving the cut would only slice something else
   };
   const sys = groups.map(g => ({ top: g[0].top, bot: g[g.length - 1].bot, d: g.reduce((t, q) => t + q.d, 0) / g.length }));
   const out = [], reachD = [];
@@ -255,7 +273,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels, bend) {
   sys.forEach((s, k) => {
     const d = s.d, reach = Math.round(12 * d), near = Math.round(4 * d), need = Math.max(3, Math.round(1.6 * d)), pad = Math.ceil(Math.max(1.5, 0.2 * d)), g = groups[k];
     const sx0 = Math.max(0, Math.round(Math.min(...g.map(q => q.x0)) - 4 * d)), sx1 = Math.min(w, Math.round(Math.max(...g.map(q => q.x1))) + Math.ceil(0.3 * d)), cnt = y => { let c = 0; for (let x = sx0, i = y * w + sx0; x < sx1; x++, i++) c += px[i]; return c; };
-    const vUp = k ? valley(sys[k - 1].bot, s.top, d) : 0, vDn = k < sys.length - 1 ? valley(s.bot, sys[k + 1].top, d) : h - 1, wallUp = s.top > band0 ? band0 : 0, wallDn = s.bot < band1 ? band1 : h;
+    const vUp = k ? valley(groups[k - 1], g) : 0, vDn = k < sys.length - 1 ? valley(g, groups[k + 1]) : h - 1, wallUp = s.top > band0 ? band0 : 0, wallDn = s.bot < band1 ? band1 : h;
     const limUp = Math.max(vUp, Math.round(s.top - reach)), limDn = Math.min(vDn, Math.round(s.bot + reach)), tight = Math.max(2, Math.round(0.5 * d));
     const t0 = Math.round(s.top), b0 = Math.round(s.bot), lineW = 0.7 * Math.max(...g.map(q => q.x1 - q.x0));          // a row of long runs that wide is another staff's line
     let up = t0, run = 0, stopUp = 'twelve staff spaces';

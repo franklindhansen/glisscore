@@ -8,7 +8,7 @@ const { PDFDocument, StandardFonts, degrees, rgb } = require('../vendor/pdf-lib.
 const fs = require('fs');
 const PW = 595, PH = 842, DOT = PW / 1600, D = 5.5, EPS = 0.01 * DOT;
 // the assertions known to fail on today's finder (their text), printed as TODO until the fix lands
-const TODO = new Set(['g: system 1 edges clear the last ink by a dot', 'g: system 2 edges clear the last ink by a dot', 'g: system 2 starts below the stems above it', 'g: system 3 starts below the stems above it']);
+const TODO = new Set([]);
 const out = (tag, name, info) => console.log(tag + ' ' + name + (info ? ' — ' + info : ''));
 const chk = (name, pass, info = '', diag = '') => out(pass ? 'PASS' : TODO.has(name) ? 'TODO' : 'FAIL', name, pass ? '' : info + (diag ? '  ' + diag : ''));
 const r1 = v => Math.round(v * 100) / 100;
