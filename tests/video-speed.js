@@ -78,6 +78,19 @@ const URL = disk => 'http://localhost:' + (process.env.PORT || 8123) + '/index.h
     // the gauge sits between two dividers, just before Full screen
     const order = await p.evaluate(() => { const k = [...document.querySelector('#stageStrip').children].map(e => e.id || e.className.split(' ')[0]); return k.slice(-4); });
     ok(tag + 'the gauge is in the strip after a divider, with a divider between it and Full screen', JSON.stringify(order) === JSON.stringify(['stage-div', 'spdBtn', 'stage-div', 'btnFull']), JSON.stringify(order));
+    // both dividers are seen, not only present: the line's pixels stand out from the glass beside it, in light and dark
+    // (the glass shows what is behind it, so each is measured over a black, a gray, and a white picture: a divider the color of one backdrop's glass would vanish)
+    for (const [scheme, back] of [['light', '#000'], ['light', '#808080'], ['light', '#fff'], ['dark', '#000'], ['dark', '#808080'], ['dark', '#fff']]) {
+      await p.emulateMedia({ colorScheme: scheme });
+      await p.evaluate(c => { stageCanvas.style.visibility = 'hidden'; $('#stageWrap').style.background = c; }, back); await p.waitForTimeout(600);
+      const seen = [];
+      for (const d of await p.evaluate(() => [...document.querySelectorAll('#stageStrip .stage-div')].map(e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top + b.height / 2) }; }))) {
+        const png = (await p.screenshot({ clip: { x: d.x - 3, y: d.y, width: 7, height: 1 } })).toString('base64');
+        seen.push(await p.evaluate(async s => { const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const q = g.getImageData(0, 0, c.width, 1).data, k = c.width / 7, L = x => { const o = Math.floor((x + 0.5) * k) * 4; return q[o] * 0.299 + q[o + 1] * 0.587 + q[o + 2] * 0.114; }; return Math.min(Math.abs(L(3) - L(1)), Math.abs(L(3) - L(5))); }, png));
+      }
+      ok(tag + 'both of the strip\'s dividers can be seen (' + scheme + ', over ' + back + ')', seen.length === 2 && seen.every(v => v >= 10), seen.map(v => v.toFixed(0)).join(', '));
+    }
+    await p.emulateMedia({ colorScheme: 'light' }); await p.evaluate(() => { stageCanvas.style.visibility = ''; $('#stageWrap').style.background = ''; }); await p.waitForTimeout(600);
     ok(tag + 'the gauge is the Lucide gauge and is named Playback speed', await p.evaluate(() => { const b = document.querySelector('#spdBtn'); return b.getAttribute('aria-label') === 'Playback speed' && b.title === 'Playback speed' && !!b.querySelector('path[d="m12 14 4-4"]'); }));
     const before = await strip();
     ok(tag + 'at 1× the gauge shows no value, is not pressed, and is as wide as Full screen', await p.evaluate(() => { const b = document.querySelector('#spdBtn'); return !b.classList.contains('on') && getComputedStyle(document.querySelector('#spdVal')).opacity === '0' && b.getAttribute('aria-pressed') === 'false' && Transport.rate === 1 && Math.abs(b.offsetWidth - document.querySelector('#btnFull').offsetWidth) < 0.5; }));

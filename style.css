@@ -591,7 +591,7 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 .sys-nav .sys-pg{display:grid;place-items:center;height:100%;padding:0 var(--gap-snug);box-sizing:border-box;--lh:1;font-size:var(--type-small);font-weight:600;white-space:nowrap;color:var(--ink);font-variant-numeric:tabular-nums}          /* the label fills the strip's height and centers its figures between the edges, like the buttons beside it */
 .sys-pg>span{grid-area:1/1;text-box:trim-both var(--trim-edge);margin-block:var(--trim-t) var(--trim-b);height:var(--trim-h)}
 #selPgMax{visibility:hidden}
-.stage-div{flex:none;width:var(--hair);height:var(--icon-s);margin:0 var(--gap-snug);background:var(--line)}
+.stage-div{flex:none;width:var(--hair);height:var(--icon-s);margin:0 var(--gap-snug);background:var(--hairline)}          /* on glass: an opaque line color vanishes where the picture behind gives the glass the same shade */
 .stage-wrap.zoomed{cursor:grab}.stage-wrap.panning{cursor:grabbing}
 .stage-wrap.zoomed{touch-action:none}
 @media (prefers-reduced-transparency:reduce){.stage-strip,.sys-zoom,.sys-bar,.sys-nav{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--panel2)}}
