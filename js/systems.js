@@ -271,7 +271,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels, bend) {
      (lyric lines, tuplet brackets and slur tops held by stems), to twelve staff spaces at most. The top and bottom thirtieth of the page (a page number, a title, a header, a footer) is reached into only by ink held to the staves with blanks under half a staff space (a stem, a ledger line), unless the staves themselves are there. */
   const band0 = Math.round(0.03 * h), band1 = Math.round(0.97 * h);
   sys.forEach((s, k) => {
-    const d = s.d, reach = Math.round(12 * d), near = Math.round(4 * d), need = Math.max(3, Math.round(1.6 * d)), pad = Math.ceil(Math.max(1.5, 0.2 * d)), g = groups[k];
+    const d = s.d, reach = Math.round(12 * d), near = Math.round(4 * d), need = Math.max(3, Math.round(1.6 * d)), pad = Math.ceil(Math.max(1.5, 0.35 * d)), g = groups[k];
     const sx0 = Math.max(0, Math.round(Math.min(...g.map(q => q.x0)) - 4 * d)), sx1 = Math.min(w, Math.round(Math.max(...g.map(q => q.x1))) + Math.ceil(0.3 * d)), cnt = y => { let c = 0; for (let x = sx0, i = y * w + sx0; x < sx1; x++, i++) c += px[i]; return c; };
     const vUp = k ? valley(groups[k - 1], g) : 0, vDn = k < sys.length - 1 ? valley(g, groups[k + 1]) : h - 1, wallUp = s.top > band0 ? band0 : 0, wallDn = s.bot < band1 ? band1 : h;
     const limUp = Math.max(vUp, Math.round(s.top - reach)), limDn = Math.min(vDn, Math.round(s.bot + reach)), tight = Math.max(2, Math.round(0.5 * d));

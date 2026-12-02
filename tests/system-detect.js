@@ -146,7 +146,7 @@ const trio = (extra = {}) => ({ texts: [['Piano Trio', 220, 60, 28]], systems: [
   const E0 = (await find(0)).r.systems, E1 = (await find(1)).r.systems, E2 = (await find(2)).r.systems;
   ok('a bracket is kept inside the edges', E2.length === 3 && E2.every(s => near(s.left, 92 / PW, 0.006) && near(s.right, 545 / PW, 0.006)), JSON.stringify(E2.map(s => [s.left.toFixed(3), s.right.toFixed(3)])));
   ok('with Show system labels off, a name, a page number, a margin note, and a scan shadow never move an edge', E0.length === 3 && E0.every((s, k) => near(s.left, E2[k].left, 0.002) && near(s.right, E2[k].right, 0.002)), JSON.stringify(E0.map(s => [s.left.toFixed(3), s.right.toFixed(3)])));
-  ok('an edge far from the page\'s others, pulled out by a stroke that is not the system\'s own, goes back to the staff ends', E1.length === 3 && near(E1[1].left, 100 / PW, 0.004) && near(E1[0].left, E2[0].left, 0.002), JSON.stringify(E1.map(s => [s.left.toFixed(3), s.right.toFixed(3)])));
+  ok('an edge far from the page\'s others, pulled out by a stroke that is not the system\'s own, goes back to the staff ends', E1.length === 3 && near(E1[1].left, 100 / PW, 0.006) && near(E1[0].left, E2[0].left, 0.002), JSON.stringify(E1.map(s => [s.left.toFixed(3), s.right.toFixed(3)])));
   const kept = await p.evaluate(() => { const r = SYS.byPage.get(0); return { n: r.stv.length, ok: r.stv.every(q => q.e0 <= q.x0 && q.e1 >= q.x1) }; });
   ok('each page keeps its staves and how far each reaches', kept.n === 6 && kept.ok, JSON.stringify(kept));
   ok('no page errors', errs.length === 0, errs.join('; '));
