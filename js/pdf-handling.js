@@ -306,6 +306,8 @@ function peStepLabel(a, b) {
     const cr = cnt((x, y) => String(x.crop || '') !== String(y.crop || '')); if (cr) parts.push(cnt((x, y) => y.crop) ? 'Crop' : 'Crop reverted');
     const sk = cnt((x, y) => z(x.skew) !== z(y.skew) || z(x.vskew) !== z(y.vskew) || z(x.warp) !== z(y.warp)); if (sk) parts.push(cnt((x, y) => y.skew || y.vskew || y.warp) ? 'Re-kilter' : 'Re-kilter reverted');
     const dm = cnt((x, y) => dimKey(x) !== dimKey(y)); if (dm) parts.push(cnt((x, y) => dimKey(y)) ? 'Dim' : 'Dim reverted');
+    const en = r => r.slots.slice(0, nb).reduce((n, s) => n + (s && s.er ? s.er.length : 0), 0);
+    if (cnt((x, y) => erKey(x) !== erKey(y))) parts.push(tx(en(b) < en(a) ? 'sys.erase.remove' : 'sys.erase.step'));
     const cl = cnt((x, y) => z(x.bg) !== z(y.bg) || z(x.sp) !== z(y.sp)); if (cl) parts.push(cnt((x, y) => y.bg || y.sp) ? 'Clean' : 'Clean reverted');
     if (cnt((x, y) => !!x.c !== !!y.c || !!x.nw !== !!y.nw)) parts.push('Page options');
   }
@@ -572,10 +574,10 @@ async function pdfCleanCanvas(cv, bg, sp, rect) {
 }
 /* the one place a page's edits become render options: every thumbnail, large view and export asks here. `not` leaves out one edit ('crop', 'skew' for the leveling, 'clean') for a tool's own before side or frame */
 function slotGeo(sl, not) {
-  const g = { crop: not === 'crop' ? null : sl.crop || null, dim: not !== 'dim' && dimKey(sl) ? sl.dim : null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0 };
+  const g = { crop: not === 'crop' ? null : sl.crop || null, dim: not !== 'dim' && dimKey(sl) ? sl.dim : null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, er: erKey(sl) ? sl.er : null };
   if (not !== 'skew') { g.skew = sl.skew || 0; g.vskew = sl.vskew || 0; g.warp = sl.warp || 0; }
   if (not !== 'clean') { g.bg = sl.bg || 0; g.sp = sl.sp || 0; }
-  return g.crop || g.dim || g.skew || g.vskew || g.warp || g.bg || g.sp ? g : null;
+  return g.crop || g.dim || g.skew || g.vskew || g.warp || g.bg || g.sp || g.er ? g : null;
 }
 /* where a Dim box lands on the drawn page: the box is in the file's own page, so it is cut to the crop and turned with the page (rot, clockwise) before it is laid on the page rectangle */
 const DIM_ALPHA = 0.62;
@@ -614,6 +616,64 @@ function paintPadding(ctx, w, h, a) {
   ctx.fillStyle = 'rgb(' + paperOf(ctx.canvas, a).join(',') + ')';
   ctx.fillRect(0, 0, w, Math.max(0, y0)); ctx.fillRect(0, y1, w, Math.max(0, h - y1)); ctx.fillRect(0, y0, Math.max(0, x0), y1 - y0); ctx.fillRect(x1, y0, Math.max(0, w - x1), y1 - y0);
 }
+/* ---------- brushed strokes: the painter both erasers use (Erase in the PDF Editor, the Eraser on the System selector) ---------- */
+/* the paper beside a spot of a picture: the middle of the lightest quarter of a wide ring of dots around the brush (ink is darker than paper, and a mark bigger than the brush fills most of a near ring), so a clean page gives its exact white and a stained scan its own tone there.
+   rr: the brush's radius in the picture's dots. rect: the part of the picture that is page, when the rest is padding that must not be read. */
+function erSample(cv, cx, cy, rr, rect) {
+  const R = Math.ceil(rr * 3.1) + 2, x0 = clamp(Math.floor(cx - R), 0, cv.width - 1), y0 = clamp(Math.floor(cy - R), 0, cv.height - 1), x1 = clamp(Math.ceil(cx + R), x0 + 1, cv.width), y1 = clamp(Math.ceil(cy + R), y0 + 1, cv.height), w = x1 - x0, h = y1 - y0;
+  const d = cv.getContext('2d').getImageData(x0, y0, w, h).data, list = [], out = (X, Y) => X < 0 || Y < 0 || X >= w || Y >= h || !!rect && (X + x0 < rect[0] || Y + y0 < rect[1] || X + x0 >= rect[0] + rect[2] - 1 || Y + y0 >= rect[1] + rect[3] - 1);
+  [1.25, 1.75, 2.4, 3.0].forEach((k, j) => { for (let a = 0; a < 14; a++) { const ang = a / 14 * 6.2832 + j * 0.45, X = Math.round(cx + Math.cos(ang) * rr * k) - x0, Y = Math.round(cy + Math.sin(ang) * rr * k) - y0; if (out(X, Y)) continue; const i = (Y * w + X) * 4; list.push([d[i], d[i + 1], d[i + 2]]); } });
+  if (!list.length) return null;
+  list.sort((p, q) => q[0] + q[1] + q[2] - p[0] - p[1] - p[2]);          // light to dark
+  const top = list.slice(0, Math.max(1, list.length >> 2)), mid = c => { const v = top.map(q => q[c]).sort((p, q) => p - q); return v[v.length >> 1]; };
+  return [mid(0), mid(1), mid(2)];
+}
+/* round dabs of color along a line of points, feathered at the rim: pts [[x, y]], rs the radius, col(i) the color at point i (it blends from one point's to the next's) */
+function erDabs(cx, pts, rs, col) {
+  const dab = (X, Y, c) => { const g = cx.createRadialGradient(X, Y, 0, X, Y, rs), q = 'rgba(' + c.join(',') + ','; g.addColorStop(0, q + '1)'); g.addColorStop(0.8, q + '1)'); g.addColorStop(1, q + '0)'); cx.fillStyle = g; cx.fillRect(X - rs, Y - rs, 2 * rs, 2 * rs); };
+  for (let i = 0; i < pts.length; i++) {
+    const b = pts[i]; if (i) { const p0 = pts[i - 1], ca = col(i - 1), cb = col(i), m = Math.max(1, Math.ceil(Math.hypot(b[0] - p0[0], b[1] - p0[1]) / Math.max(1, rs * 0.3))); for (let q = 1; q < m; q++) { const u = q / m; dab(p0[0] + (b[0] - p0[0]) * u, p0[1] + (b[1] - p0[1]) * u, ca.map((v, j) => Math.round(v + (cb[j] - v) * u))); } }
+    dab(b[0], b[1], col(i));
+  }
+}
+/* the highlight of one stroke: a round line along pts (a single point is a dot) */
+function erTrace(g, pts, width, color) {
+  g.save(); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+  pts.forEach((p, i) => { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); });
+  if (pts.length === 1) g.lineTo(pts[0][0] + 0.01, pts[0][1]);
+  g.stroke(); g.restore();
+}
+/* does the line through pts pass within lim of (x, y)? */
+function erNear(pts, x, y, lim) {
+  return pts.some((p, i) => { if (!i) return Math.hypot(p[0] - x, p[1] - y) <= lim; const a = pts[i - 1], dx = p[0] - a[0], dy = p[1] - a[1], l = dx * dx + dy * dy, k = l ? clamp(((x - a[0]) * dx + (y - a[1]) * dy) / l, 0, 1) : 0; return Math.hypot(a[0] + k * dx - x, a[1] + k * dy - y) <= lim; });
+}
+/* Where a spot of the page as the file draws it (Ws by Hs, y down) lands on the w by h picture renderPdfPage makes with this turn and these edits (crop, Re-kilter, the curve of a warped page), and back. sc: dots per page unit. */
+function pageMap(Ws, Hs, w, h, rot, geo) {
+  const g = geo || {}, cr = g.crop || [0, 0, 1, 1], cw = (cr[2] - cr[0]) * Ws, ch = (cr[3] - cr[1]) * Hs, side = (rot || 0) % 180 !== 0, vw0 = side ? ch : cw, vh0 = side ? cw : ch, sc = Math.min(w / vw0, h / vh0);
+  const out = new DOMMatrix(); out.translateSelf(w / 2, h / 2); out.scaleSelf(sc); out.rotateSelf(rot || 0); out.translateSelf(-(cr[0] + cr[2]) / 2 * Ws, -(cr[1] + cr[3]) / 2 * Hs);
+  const A = skewMat(g.skew, g.vskew), B = A.inverse(), back = out.inverse(), kap = g.warp || 0, mx = Ws / 2, my = Hs / 2;
+  return {
+    sc, rect: [(w - vw0 * sc) / 2, (h - vh0 * sc) / 2, vw0 * sc, vh0 * sc],
+    to(x, y) { const u = A.transformPoint(new DOMPoint(x - mx, y - my)), ux = u.x + mx, uy = u.y + my, e = kap * (ux - mx) / Hs, p = out.transformPoint(new DOMPoint(ux, (uy + e * my) / (1 + e))); return [p.x, p.y]; },
+    from(X, Y) { const q = back.transformPoint(new DOMPoint(X, Y)), uy = q.y + kap * ((q.y - my) / Hs) * (q.x - mx), f = B.transformPoint(new DOMPoint(q.x - mx, uy - my)); return [f.x + mx, f.y + my]; }
+  };
+}
+/* a page's strokes on its drawn picture: every point is sampled before the first dab is painted, so a stroke never reads another's patch */
+function paintStrokes(ctx, strokes, map, Ws, Hs) {
+  const cv = ctx.canvas, r = map.rect, paper = paperOf(cv, r);
+  const list = strokes.map(t => { const pts = []; for (let i = 0; i < t.p.length; i += 2) pts.push(map.to(t.p[i] * Ws, t.p[i + 1] * Hs)); const rs = Math.max(1, t.r * Hs * map.sc), cols = pts.map(p => erSample(cv, p[0], p[1], Math.max(2, rs), r) || paper); return { pts, rs, cols }; });
+  ctx.save(); ctx.beginPath(); ctx.rect(Math.round(r[0]), Math.round(r[1]), Math.round(r[2]), Math.round(r[3])); ctx.clip();
+  list.forEach(t => erDabs(ctx, t.pts, t.rs, i => t.cols[i]));
+  ctx.restore();
+}
+const erQ = v => Math.round(v * 10000) / 10000;          // a page stroke is made with the numbers it is saved with
+/* a short name for a page's strokes, for the keys that say when a page's picture changes; '' with none. A page's stroke list is never changed in place, so it is worked out once. */
+const ER_KEYS = new WeakMap();
+function erKey(s) {
+  const e = s && s.er; if (!e || !e.length) return '';
+  let k = ER_KEYS.get(e); if (!k) { const j = JSON.stringify(e); let h = 2166136261; for (let i = 0; i < j.length; i++) h = Math.imul(h ^ j.charCodeAt(i), 16777619); k = 'e' + e.length + '.' + (h >>> 0).toString(36); ER_KEYS.set(e, k); }
+  return k;
+}
 async function renderPdfPage(doc, idx, w, h, rot = 0, wm = null, geo = null) {
   const page = await doc.getPage(idx + 1);
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -641,6 +701,7 @@ async function renderPdfPage(doc, idx, w, h, rot = 0, wm = null, geo = null) {
   }
   try { page.cleanup(); } catch (e) {}
   if (geo && (geo.bg || geo.sp)) await pdfCleanCanvas(cv, geo.bg || 0, geo.sp || 0, [px, py, pw, ph]);
+  if (geo && geo.er) { const v = page.getViewport({ scale: 1, rotation: page.rotate || 0 }); paintStrokes(ctx, geo.er, pageMap(v.width, v.height, w, h, rot, geo), v.width, v.height); }          // after Clean (it fills with the paper as it now is), before the padding, Dim, and the watermark
   paintPadding(ctx, w, h, [px, py, pw, ph]);          // after Clean, so a page cleaned to white pads in white
   if (geo && geo.dim) paintDim(ctx, geo.dim, rot, geo.crop, px, py, pw, ph);
   if (wm) drawWatermark(ctx, wm, px, py, pw, ph);
@@ -668,11 +729,11 @@ const PageSource = {
 const WM_DEFAULT = { on: false, text: 'Perusal score', angle: 45, opacity: 20, mode: 'center', b: true, i: false };      // angle in degrees, counter-clockwise (45 diagonal, 0 straight, any other is custom); opacity in percent
 /* Dim regions: boxes on a page, each [x0, y0, x1, y1] as fractions of the page as the file draws it (before the page's own turn and before the crop), so they stay put when either changes */
 const dimKey = s => s && s.dim && s.dim.length ? s.dim.map(b => b.map(v => Math.round(v * 10000)).join(',')).join(';') : '';
-const peCopy = r => ({ size: r.size && r.size.w > 0 && r.size.h > 0 ? { w: +r.size.w, h: +r.size.h } : null, each: !!r.each, slots: r.slots.map(s => s ? { src: s.src, rot: s.rot || 0, x: !!s.x, c: !!s.c, nw: !!s.nw, crop: s.crop ? s.crop.slice() : null, dim: s.dim && s.dim.length ? s.dim.map(b => b.slice()) : null, skew: s.skew || 0, vskew: s.vskew || 0, warp: s.warp || 0, bg: s.bg || 0, sp: s.sp || 0, half: s.half || '' } : null), order: r.order.slice(), wm: Object.assign({}, WM_DEFAULT, r.wm || {}) });
-const identityRecipe = n => ({ slots: Array.from({ length: n }, (_, i) => ({ src: i, rot: 0, x: false, c: false, nw: false, crop: null, dim: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' })), order: Array.from({ length: n }, (_, i) => i), wm: Object.assign({}, WM_DEFAULT), size: null, each: false });
+const peCopy = r => ({ size: r.size && r.size.w > 0 && r.size.h > 0 ? { w: +r.size.w, h: +r.size.h } : null, each: !!r.each, slots: r.slots.map(s => s ? { src: s.src, rot: s.rot || 0, x: !!s.x, c: !!s.c, nw: !!s.nw, crop: s.crop ? s.crop.slice() : null, dim: s.dim && s.dim.length ? s.dim.map(b => b.slice()) : null, er: s.er && s.er.length ? s.er : null, skew: s.skew || 0, vskew: s.vskew || 0, warp: s.warp || 0, bg: s.bg || 0, sp: s.sp || 0, half: s.half || '' } : null), order: r.order.slice(), wm: Object.assign({}, WM_DEFAULT, r.wm || {}) });
+const identityRecipe = n => ({ slots: Array.from({ length: n }, (_, i) => ({ src: i, rot: 0, x: false, c: false, nw: false, crop: null, dim: null, er: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' })), order: Array.from({ length: n }, (_, i) => i), wm: Object.assign({}, WM_DEFAULT), size: null, each: false });
 const recipeOf = () => peCopy({ slots: S.pdf.slots, order: S.pdf.order, wm: S.pdf.wm, size: S.pdf.size, each: S.pdf.each });
 const recipeKeep = r => r.order.filter(id => r.slots[id] && !r.slots[id].x);
-const recipeSig = r => JSON.stringify([r.order.map(id => { const s = r.slots[id]; return [id, s.src, s.rot || 0, s.x ? 1 : 0, s.c ? 1 : 0, s.nw ? 1 : 0, s.crop || 0, s.skew || 0, s.vskew || 0, s.warp || 0, s.bg || 0, s.sp || 0, s.half || 0, dimKey(s) || 0]; }), r.wm.on ? [r.wm.text, r.wm.angle, r.wm.opacity, r.wm.mode, r.wm.b ? 1 : 0, r.wm.i ? 1 : 0] : 0, r.size ? [r.size.w, r.size.h, r.each ? 1 : 0] : 0]);
+const recipeSig = r => JSON.stringify([r.order.map(id => { const s = r.slots[id]; return [id, s.src, s.rot || 0, s.x ? 1 : 0, s.c ? 1 : 0, s.nw ? 1 : 0, s.crop || 0, s.skew || 0, s.vskew || 0, s.warp || 0, s.bg || 0, s.sp || 0, s.half || 0, dimKey(s) || 0, erKey(s) || 0]; }), r.wm.on ? [r.wm.text, r.wm.angle, r.wm.opacity, r.wm.mode, r.wm.b ? 1 : 0, r.wm.i ? 1 : 0] : 0, r.size ? [r.size.w, r.size.h, r.each ? 1 : 0] : 0]);
 /* the shape every page of the video is fitted into: the first kept page after its crop, or the chosen paper size */
 function recipeAspect(r) {
   const k0 = r.slots[recipeKeep(r)[0]], ca = k0 && k0.crop ? S.pdf.aspect0 * (k0.crop[2] - k0.crop[0]) / (k0.crop[3] - k0.crop[1]) : S.pdf.aspect0;
@@ -698,11 +759,11 @@ function setOmit(omit) {                       // the older way of saying it: pa
   setRecipe(r);
 }
 /* true when the recipe is only "some pages left out" (so it can be saved the short way) */
-const recipeIsSimple = r => !r.wm.on && !r.size && r.order.every((id, i) => id === i && !r.slots[id].rot && !r.slots[id].c && !r.slots[id].nw && !r.slots[id].crop && !r.slots[id].skew && !r.slots[id].vskew && !r.slots[id].warp && !r.slots[id].bg && !r.slots[id].sp && !r.slots[id].half && !dimKey(r.slots[id])) && r.order.length === S.pdf.n;
+const recipeIsSimple = r => !r.wm.on && !r.size && r.order.every((id, i) => id === i && !r.slots[id].rot && !r.slots[id].c && !r.slots[id].nw && !r.slots[id].crop && !r.slots[id].skew && !r.slots[id].vskew && !r.slots[id].warp && !r.slots[id].bg && !r.slots[id].sp && !r.slots[id].half && !dimKey(r.slots[id]) && !erKey(r.slots[id])) && r.order.length === S.pdf.n;
 /* a position in the video (1, 2, 3 ...) for a page, so labels follow the edited order */
 const pageNo = key => { const idx = sysPage(key), i = S.pdf ? S.pdf.keep.indexOf(idx) : -1; return i >= 0 ? i + 1 : idx + 1; };
 /* a short list for the settings file: [{p: page, r: rotation, x: left out, c: repeat}] in the arranged order */
-const recipeToList = r => r.order.map(id => { const s = r.slots[id], e = { p: s.src + 1 }; if (s.rot) e.r = s.rot; if (s.x) e.x = 1; if (s.c) e.c = 1; if (s.nw) e.n = 1; if (s.crop) e.k = s.crop.map(v => Math.round(v * 10000) / 10000); if (s.skew) e.s = Math.round(s.skew * 100) / 100; if (s.vskew) e.v = Math.round(s.vskew * 100) / 100; if (s.warp) e.w = Math.round(s.warp * 10000) / 10000; if (s.bg) e.g = s.bg; if (s.sp) e.q = s.sp; if (s.half) e.h = s.half; if (dimKey(s)) e.d = s.dim.map(b => b.map(v => Math.round(v * 10000) / 10000)); return e; });
+const recipeToList = r => r.order.map(id => { const s = r.slots[id], e = { p: s.src + 1 }; if (s.rot) e.r = s.rot; if (s.x) e.x = 1; if (s.c) e.c = 1; if (s.nw) e.n = 1; if (s.crop) e.k = s.crop.map(v => Math.round(v * 10000) / 10000); if (s.skew) e.s = Math.round(s.skew * 100) / 100; if (s.vskew) e.v = Math.round(s.vskew * 100) / 100; if (s.warp) e.w = Math.round(s.warp * 10000) / 10000; if (s.bg) e.g = s.bg; if (s.sp) e.q = s.sp; if (s.half) e.h = s.half; if (dimKey(s)) e.d = s.dim.map(b => b.map(v => Math.round(v * 10000) / 10000)); if (erKey(s)) e.m = sysErSave(s.er, erQ); return e; });
 function recipeFromList(list, n, wm) {
   if (!Array.isArray(list) || !list.length || list.length > 500) return null;
   const slots = [], order = [];
@@ -714,7 +775,7 @@ function recipeFromList(list, n, wm) {
     const skew = e.s === undefined ? 0 : e.s, vskew = e.v === undefined ? 0 : e.v; if (!Number.isFinite(skew) || Math.abs(skew) > 15 || !Number.isFinite(vskew) || Math.abs(vskew) > 15) return null;
     const bg = e.g === undefined ? 0 : e.g, sp = e.q === undefined ? 0 : e.q; if (![0, 1, 2].includes(bg) || ![0, 1, 2].includes(sp)) return null;
     let dim = null; if (e.d !== undefined) { if (!Array.isArray(e.d) || e.d.length > 50 || !e.d.every(b => Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(v) && v >= 0 && v <= 1) && b[2] - b[0] >= 0.005 && b[3] - b[1] >= 0.005)) return null; dim = e.d.length ? e.d.map(b => b.slice()) : null; }
-    order.push(slots.length); slots.push({ src: e.p - 1, rot, x: !!e.x, c: !!e.c, nw: !!e.n, crop, dim, skew, vskew, warp, bg, sp, half: e.h === 'L' || e.h === 'R' ? e.h : '' });
+    order.push(slots.length); slots.push({ src: e.p - 1, rot, x: !!e.x, c: !!e.c, nw: !!e.n, crop, dim, er: e.m === undefined ? null : sysErClean(e.m), skew, vskew, warp, bg, sp, half: e.h === 'L' || e.h === 'R' ? e.h : '' });
   }
   if (slots.every(s => s.x)) return null;
   return { slots, order, wm: wmFromJson(wm) };
@@ -768,8 +829,8 @@ function pdfCachesReset() {
   if (typeof PE !== 'undefined') { PE.asp = null; PE.cropScans && PE.cropScans.clear(); PE.raw && PE.raw.clear(); PE.full && PE.full.clear(); PE.rawOne = null; PE.posWas && PE.posWas.clear(); }
 }
 function slotBase(sl, aspect) {
-  if (!sl) return null; if (!sl.crop && !sl.skew && !sl.vskew && !sl.warp && !sl.bg && !sl.sp && !dimKey(sl)) return S.thumbs[sl.src] || null;
-  const key = sl.src + '|' + (sl.crop ? sl.crop.join(',') : '') + '|' + (sl.skew || 0) + '|' + (sl.vskew || 0) + '|' + (sl.warp || 0) + '|' + (sl.bg || 0) + (sl.sp || 0) + '|' + dimKey(sl) + '|' + aspect.toFixed(4) + '|' + (S.pdf ? S.pdf.gen || 0 : 0), hit = VT.get(key);
+  if (!sl) return null; if (!sl.crop && !sl.skew && !sl.vskew && !sl.warp && !sl.bg && !sl.sp && !dimKey(sl) && !erKey(sl)) return S.thumbs[sl.src] || null;
+  const key = sl.src + '|' + (sl.crop ? sl.crop.join(',') : '') + '|' + (sl.skew || 0) + '|' + (sl.vskew || 0) + '|' + (sl.warp || 0) + '|' + (sl.bg || 0) + (sl.sp || 0) + '|' + dimKey(sl) + '|' + erKey(sl) + '|' + aspect.toFixed(4) + '|' + (S.pdf ? S.pdf.gen || 0 : 0), hit = VT.get(key);
   if (hit) return hit;
   if (!VTpending.has(key) && S.pdf) {
     VTpending.add(key); const doc = S.pdf.doc, w = Math.max(20, Math.round(240 * aspect));

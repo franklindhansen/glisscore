@@ -86,11 +86,12 @@ function peRustle(grid) {                          // a quick wave runs down the
 }
 /* the tool list: one tool at a time, each with its own window head (title, what it does, its buttons) and options above the pages */
 const PE_TICK = new Set(['wm', 'split', 'clean', 'skew', 'crop']);          // in these the round tick means "this page gets the tool"
-const peOrder = () => { const o = railOrder('#peRail [data-tool]'); return o.length ? o : ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']; };
+const peOrder = () => { const o = railOrder('#peRail [data-tool]'); return o.length ? o : ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']; };
 const peTickMode = () => PE_TICK.has(PE.mode);
 const peWmSel = id => PE.d.wm.on ? !PE.d.slots[id].nw : !PE.wmSel || PE.wmSel.has(id);          // the watermark's tick: where it is on, the page has it; before it is added, the page will get it
 const peTicked = id => { const sl = PE.d.slots[id]; return !sl.x && (PE.mode === 'wm' ? peWmSel(id) : PE.mode === 'split' ? !!(PE.splitSel && PE.splitSel.has(id)) : !PE.skip.has(id)); };
-const peTargets = () => PE.d.order.filter(id => !PE.d.slots[id].x && (PE.mode === 'dim' || (PE.mode === 'crop' && peHandMode()) || !PE.skip.has(id)));          // Dim has no ticks, and neither has Manual: any page can be opened and drawn on
+const peNoTicks = m => m === 'dim' || m === 'erase';          // the tools worked on a page itself: no ticks, no main button, no page selection in the bar
+const peTargets = () => PE.d.order.filter(id => !PE.d.slots[id].x && (peNoTicks(PE.mode) || (PE.mode === 'crop' && peHandMode()) || !PE.skip.has(id)));          // Dim and Erase have no ticks, and neither has Manual: any page can be opened and drawn on
 const peN = (n, one, many) => n + ' ' + (n === 1 ? one || 'page' : many || 'pages');
 /* a spread is a page wider than tall (by the part a crop keeps); known once its shape has been read (null until then). Halves of a split page never are */
 const peSpread = sl => { if (sl.half) return false; const a = PE.asp && PE.asp.get(sl.src); if (a == null) return null; const c = sl.crop, r = c ? (c[2] - c[0]) / (c[3] - c[1]) : 1, q = ((sl.rot || 0) % 180 ? 1 / a : a) * ((sl.rot || 0) % 180 ? 1 / r : r); return q > 1.15; };
@@ -104,7 +105,7 @@ async function peSpreadScan() {
 }
 function peTool(name) {
   if (name === PE.mode || PE.drag) return;
-  const redraw = PE.mode === 'crop' || name === 'crop' || PE.mode === 'dim' || name === 'dim' || PE.one != null, dir = peOrder().indexOf(name) > peOrder().indexOf(PE.mode) ? 1 : -1;          // only Crop draws the cards differently, so every other switch keeps them as they are
+  const redraw = PE.mode === 'crop' || name === 'crop' || PE.mode === 'dim' || name === 'dim' || PE.mode === 'erase' || name === 'erase' || PE.one != null, dir = peOrder().indexOf(name) > peOrder().indexOf(PE.mode) ? 1 : -1;          // only Crop draws the cards differently, so every other switch keeps them as they are
   const snap = redraw ? peBodySnap() : null;          // a copy is only needed when the pictures change; a still grid needs no second image
   peClearStatus(); peToast(''); PE.splitSaid = ''; PE.cropFull = false;
   PE.mode = name; peCropTicks(); PE.one = null; PE.oneAuto = false; if (name === 'crop' && peHandMode()) { const t = peTargets(); if (t.length) { PE.one = t[0]; PE.oneAuto = true; } } /* Manual draws on one page, so coming back to Crop in Manual opens the first one again, as the Manual switch does */ PE.rzPend = undefined; PE.rzShape = undefined; if (name === 'resize') PE.rzCustom = false;
@@ -304,24 +305,24 @@ async function peEach(ids, btn, fn) {
   try { for (let i = 0; i < ids.length; i++) { if (me !== peRunId || !PE.d) return false; await fn(ids[i], i); peProg(btn, Math.round((i + 1) / ids.length * 100)); if (i % 2 === 1) await yieldNow(); } await new Promise(r => setTimeout(r, 260)); return me === peRunId && !!PE.d; }          // the bar stays full for a beat so it is seen even on a short run
   finally { if (me === peRunId) { peProg(btn, null); peLock(false); } }
 }
-const peScanOf = sl => peScan(sl.src, 760, sl.skew || sl.vskew || sl.warp ? { crop: null, skew: sl.skew, vskew: sl.vskew, warp: sl.warp } : null);
+const peScanOf = sl => peScan(sl.src, 760, sl.skew || sl.vskew || sl.warp || erKey(sl) ? { crop: null, skew: sl.skew, vskew: sl.vskew, warp: sl.warp, er: erKey(sl) ? sl.er : null } : null);          // erased marks are gone from what Crop and Split read
 const peRound = a => a.map(v => Math.round(v * 10000) / 10000);
 /* ---- Crop: the frame each ticked page will get is drawn on the pages themselves, so you see what goes before you press Crop.
    Each page fits its own music, Same size gives every page one frame that covers them all, Manual lets you drag the frame on one page.
    A page with no music on it takes the shared frame, so it never sticks out ---- */
 const peCropIds = () => peTargets();
 const peHandMode = () => PE.cropMode === 'hand';
-const peOneMode = () => PE.mode === 'crop' || PE.mode === 'skew' || PE.mode === 'clean' || PE.mode === 'dim';
+const peOneMode = () => PE.mode === 'crop' || PE.mode === 'skew' || PE.mode === 'clean' || peNoTicks(PE.mode);
 PE.one = null; PE.oneSig = ''; PE.orig = true; PE.cropShowRun = 0; PE.cropScans = new Map(); PE.full = new Map();
 async function peCropScan(sl) {                                  // a small memory of the scans, so moving the margin slider stays quick
-  const key = sl.src + '|' + (sl.skew || 0) + '|' + (sl.vskew || 0) + '|' + (sl.warp || 0) + '|' + (S.pdf.gen || 0);
+  const key = sl.src + '|' + (sl.skew || 0) + '|' + (sl.vskew || 0) + '|' + (sl.warp || 0) + '|' + erKey(sl) + '|' + (S.pdf.gen || 0);
   let sc = PE.cropScans.get(key); if (!sc) { sc = await peScanOf(sl); PE.cropScans.set(key, sc); if (PE.cropScans.size > 30) PE.cropScans.delete(PE.cropScans.keys().next().value); }
   return sc;
 }
 const peUnion = bs => bs.length ? [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))] : null;
 /* each page's music box is measured once (with no margin) and remembered, so the margin slider is only arithmetic and moves every frame at once */
 PE.raw = new Map();
-const peRawKey = sl => [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, S.pdf.gen || 0, sl.half && sl.crop ? sl.crop.join(',') : ''].join('|');
+const peRawKey = sl => [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, erKey(sl), S.pdf.gen || 0, sl.half && sl.crop ? sl.crop.join(',') : ''].join('|');
 async function peRawBox(sl) {
   const key = peRawKey(sl); if (PE.raw.has(key)) return PE.raw.get(key);
   let b = null; try { await peAspectOf(sl); b = peInkBox(await peCropScan(sl), 0, sl.half ? sl.crop : null); } catch (e) {} PE.raw.set(key, b); return b;
@@ -407,7 +408,7 @@ function peCropPaintAll() {
 /* a page's whole picture (leveled, not cropped) at thumbnail size, for the cards in Crop; two are drawn at a time */
 const peLimit = (() => { let n = 0; const q = [], next = () => { if (n >= 2 || !q.length) return; n++; const j = q.shift(); j[0]().then(j[1], j[2]).finally(() => { n--; next(); }); }; return fn => new Promise((res, rej) => { q.push([fn, res, rej]); next(); }); })();
 function peFullThumb(sl) {
-  const key = [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, dimKey(sl), S.pdf.gen || 0].join('|'), hit = PE.full.get(key); if (hit) return hit.width ? hit : null;
+  const key = [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, dimKey(sl), erKey(sl), S.pdf.gen || 0].join('|'), hit = PE.full.get(key); if (hit) return hit.width ? hit : null;
   const doc = S.pdf.doc, geo = slotGeo(sl, 'crop');
   PE.full.set(key, peLimit(async () => { if (!PE.d || S.pdf.doc !== doc) throw 0; const a = await peAspectOf({ src: sl.src, rot: 0 }); return renderPdfPage(doc, sl.src, Math.max(20, Math.round(240 * a)), 240, 0, null, geo); }).then(cv => {
     PE.full.set(key, cv); if (PE.full.size > 120) PE.full.delete(PE.full.keys().next().value);
@@ -469,7 +470,8 @@ PE.cl = { bg: 1, sp: 1 };          // what the Clean button will apply: the pape
 /* the page in the large view: its box takes the page's own shape the moment it is opened, and fades the picture in when it is ready, so what you wait on always has the right shape.
    Clean draws the page once, large enough to see specks, and cleans a copy each time a choice changes (the original stays on #peOneOrig). */
 const PE_ONE_PX = 2800;
-const peOneAsp = (sl, asp) => { const c = PE.mode !== 'crop' && sl.crop; return c ? asp * (c[2] - c[0]) / (c[3] - c[1]) : asp; };
+const peOneRot = sl => PE.mode === 'crop' ? 0 : sl.rot || 0;          // the large view shows the page the way up it is; Crop shows the file's own way up, which its frame is drawn in
+const peOneAsp = (sl, asp) => { const c = PE.mode !== 'crop' && sl.crop, a = c ? asp * (c[2] - c[0]) / (c[3] - c[1]) : asp; return peOneRot(sl) % 180 ? 1 / a : a; };
 /* the page's box in the large view: as large as the window allows (it follows the window as it changes size) */
 const PE_ONE_EASE = EASE_GLIDE, PE_ONE_MS = 320;          // the large view moves on one ease and length: it opens, and the page's box changes shape, the old picture leaves and the new one arrives
 function peOneFit(asp, glide) {
@@ -513,24 +515,26 @@ function peWipeIn() {
 }
 async function peOneShow() {
   const d = PE.d, id = PE.one, sl = d.slots[id], me = ++PE.cropShowRun, pg = $('#peCropPg');
-  const known = PE.asp && PE.asp.get(sl.src), pageKey = [id, sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, PE.mode === 'dim' ? '' : dimKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', S.pdf.gen || 0, PE.mode].join('|'), fresh = PE.shownKey !== pageKey;
-  if (fresh) { peOneGhost(); peSweepEnd(); }
-  peOneFit(peOneAsp(sl, known || S.pdf.aspect), fresh && !!PE.shownKey); if (fresh) { pg.classList.add('loading'); peLoadPill(); PE.wipeRun = (PE.wipeRun || 0) + 1; } else pg.classList.add('busy');
+  const known = PE.asp && PE.asp.get(sl.src), pageKey = [id, sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, PE.mode === 'dim' ? '' : dimKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', peOneRot(sl), S.pdf.gen || 0, PE.mode].join('|'), fresh = PE.shownKey !== pageKey;
+  if (fresh) { peOneGhost(); peSweepEnd(); PE.erMap = null; }
+  peOneFit(peOneAsp(sl, known || S.pdf.aspect), fresh && !!PE.shownKey); if (fresh) { pg.classList.add('loading'); peLoadPill(); PE.wipeRun = (PE.wipeRun || 0) + 1; } else if (PE.mode !== 'erase') pg.classList.add('busy');
   const asp = await peAspectOf({ src: sl.src, rot: 0 }); if (me !== PE.cropShowRun || !PE.d) return;
-  const [w, h] = peOneFit(peOneAsp(sl, asp), true) || [pg.offsetWidth, pg.offsetHeight], tilt = peTilted(sl), geo = slotGeo(sl, PE.mode === 'skew' ? null : PE.mode), k = Math.max(2, PE_ONE_PX / Math.max(w, h)), W2 = Math.round(w * k), H2 = Math.round(h * k);
+  const [w, h] = peOneFit(peOneAsp(sl, asp), true) || [pg.offsetWidth, pg.offsetHeight], tilt = peTilted(sl), geo = slotGeo(sl, PE.mode === 'skew' ? null : PE.mode), rot = peOneRot(sl), k = Math.max(2, PE_ONE_PX / Math.max(w, h)), W2 = Math.round(w * k), H2 = Math.round(h * k);
   const put = (c, from) => { c.width = from.width; c.height = from.height; c.getContext('2d').drawImage(from, 0, 0); };
   let cv, o = null;
   if (PE.mode === 'clean') {
-    const key = [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, dimKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', S.pdf.gen || 0, W2].join('|');
-    if (!PE.rawOne || PE.rawOne.key !== key) { const raw = await renderPdfPage(S.pdf.doc, sl.src, W2, H2, 0, null, geo); if (me !== PE.cropShowRun || !PE.d) return; put($('#peOneOrig'), raw); PE.rawOne = { key }; }
+    const key = [sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, dimKey(sl), erKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', rot, S.pdf.gen || 0, W2].join('|');
+    if (!PE.rawOne || PE.rawOne.key !== key) { const raw = await renderPdfPage(S.pdf.doc, sl.src, W2, H2, rot, null, geo); if (me !== PE.cropShowRun || !PE.d) return; put($('#peOneOrig'), raw); PE.rawOne = { key }; }
     const r = $('#peOneOrig'); cv = document.createElement('canvas'); cv.width = r.width; cv.height = r.height; cv.getContext('2d').drawImage(r, 0, 0);
     await pdfCleanCanvas(cv, PE.cl.bg, PE.cl.sp, [0, 0, cv.width, cv.height]);
   } else {
-    cv = await renderPdfPage(S.pdf.doc, sl.src, W2, H2, 0, null, geo); o = PE.mode === 'skew' && tilt ? await renderPdfPage(S.pdf.doc, sl.src, W2, H2, 0, null, slotGeo(sl, 'skew')) : null;
+    cv = await renderPdfPage(S.pdf.doc, sl.src, W2, H2, rot, null, geo); o = PE.mode === 'skew' && tilt ? await renderPdfPage(S.pdf.doc, sl.src, W2, H2, rot, null, slotGeo(sl, 'skew')) : null;
   }
   if (me !== PE.cropShowRun || !PE.d) return;
   if (fresh && pg.getAnimations) { await Promise.all(pg.getAnimations().map(x => x.finished.catch(() => {}))); if (me !== PE.cropShowRun || !PE.d) return; }          // the box has reached the page's shape before its picture shows, so the picture is never squeezed into a shape on the way
-  if (fresh) { put($('#peCropCv'), cv); if (o) put($('#peOneOrig'), o); } else peSweep(cv, o, me);
+  const pv = PE.mode === 'erase' ? (await S.pdf.doc.getPage(sl.src + 1)) : null; if (me !== PE.cropShowRun || !PE.d) return;
+  if (fresh || pv) { put($('#peCropCv'), cv); if (o) put($('#peOneOrig'), o); } else peSweep(cv, o, me);          // a stroke's new picture simply takes the old one's place
+  if (pv) { const v = pv.getViewport({ scale: 1, rotation: pv.rotate || 0 }); PE.erMap = { id, sl, Ws: v.width, Hs: v.height, w: W2, h: H2, map: pageMap(v.width, v.height, W2, H2, rot, geo) }; erLarge(); }
   PE.shownKey = pageKey; pg.classList.remove('loading', 'busy'); peLoadPill(); if (fresh) peWipeIn();
 }
 /* ---- zoom in the large view: buttons, + − 0, the wheel with Ctrl (or a pinch), two fingers, a double-click, and a drag to move the page once it is larger than the window ---- */
@@ -561,13 +565,13 @@ function peZoomBind() {
   }, { passive: false });
   let gz = 1; st.addEventListener('gesturestart', e => { e.preventDefault(); gz = PE.zm.z; }); st.addEventListener('gesturechange', e => { e.preventDefault(); peZoomAt(gz * e.scale, e.clientX, e.clientY, false); });          // Safari's pinch
   st.addEventListener('dblclick', e => {
-    if (PE.one == null || e.target.closest('#peWipe, .pe-glass, .pe-crop-box .h, #peDimLayer') || (PE.mode === 'crop' && peHandMode() && e.target.closest('#peCropBox'))) return;
+    if (PE.one == null || e.target.closest('#peWipe, .pe-glass, .pe-crop-box .h, #peDimLayer, #peErLayer, #peEraseX') || (PE.mode === 'crop' && peHandMode() && e.target.closest('#peCropBox'))) return;
     PE.zm.z > 1 ? peZoomReset(true) : peZoomAt(2.5, e.clientX, e.clientY, true);
   });
   st.addEventListener('pointerdown', e => {
-    if (PE.one == null || e.target.closest('#peWipe, .pe-glass, #peCropBox [data-h], #peDimLayer')) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    if (PE.one == null || e.target.closest('#peWipe, .pe-glass, #peCropBox [data-h], #peDimLayer, #peEraseX')) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z: PE.zm.z }; pan = null; st.setPointerCapture(e.pointerId); }
-    else if (PE.zm.z > 1 && e.button === 0) { pan = { x: e.clientX, y: e.clientY, ox: PE.zm.x, oy: PE.zm.y }; st.setPointerCapture(e.pointerId); st.classList.add('panning'); }
+    else if (PE.zm.z > 1 && e.button === 0 && !(e.target.id === 'peErLayer' && !PE_ER.space)) { pan = { x: e.clientX, y: e.clientY, ox: PE.zm.x, oy: PE.zm.y }; st.setPointerCapture(e.pointerId); st.classList.add('panning'); }
   });
   st.addEventListener('pointermove', e => {
     if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
@@ -582,7 +586,7 @@ function peOneRefresh() {
   if (PE.one != null && (!peOneMode() || !ids.length)) PE.one = null;
   if (PE.one != null && !ids.includes(PE.one)) PE.one = ids[0];
   const on = PE.one != null; win.classList.toggle('one', on); win.classList.toggle('hand', on && PE.mode === 'crop' && peHandMode());
-  if (!on) { dimLarge(); win.classList.remove('wipe'); peSweepEnd(); PE.oneSig = ''; PE.zmFor = null; PE.shownKey = null; if (PE.zm && PE.zm.z !== 1) peZoomReset(false); return; }
+  if (!on) { dimLarge(); erLarge(); win.classList.remove('wipe'); peSweepEnd(); PE.oneSig = ''; PE.zmFor = null; PE.shownKey = null; if (PE.zm && PE.zm.z !== 1) peZoomReset(false); return; }
   if (PE.zmFor !== PE.one) { PE.zmFor = PE.one; if (PE.zm.z !== 1) peZoomReset(false); }
   const sl = d.slots[PE.one], pos = ids.indexOf(PE.one) + 1, tilt = peTilted(sl), cmp = $('#peOneCmp');
   $('#peCropName').textContent = peOf(pos, ids.length); $('#peCropName').setAttribute('aria-label', 'Page ' + pos + ' of ' + ids.length); $('#peCropPrev').disabled = pos <= 1; $('#peCropNext').disabled = pos >= ids.length;
@@ -593,9 +597,9 @@ function peOneRefresh() {
   PE.sides = { a: showCmp && PE.orig, b: showCmp };          // beside the line both say what is shown; with the original switched off, one label names the page you see
   const hint = crop ? '' : cl && !can ? tx('pe.view.noclean') : PE.mode === 'skew' && !tilt ? (PE.skewSeen.get(PE.one) === peSkewKey(sl) ? tx('pe.skew.none').replace(/\.$/, '') : tx('pe.view.notleveled')) : '', hb = $('#peOneHint');
   if (hint) hb.firstChild.textContent = hint; hb.classList.toggle('on', !!hint);
-  const sig = [PE.mode, PE.one, sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, PE.mode === 'dim' ? '' : dimKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', S.pdf.gen || 0, cl ? PE.cl.bg + '' + PE.cl.sp : ''].join('|');
+  const sig = [PE.mode, PE.one, sl.src, sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.bg || 0, sl.sp || 0, PE.mode === 'dim' ? '' : dimKey(sl), erKey(sl), PE.mode !== 'crop' && sl.crop ? sl.crop.join(',') : '', peOneRot(sl), S.pdf.gen || 0, cl ? PE.cl.bg + '' + PE.cl.sp : ''].join('|');
   if (sig !== PE.oneSig) { PE.oneSig = sig; peOneShow(); }
-  peSideLayout(); peOneFrame(); dimLarge();
+  peSideLayout(); peOneFrame(); dimLarge(); erLarge();
 }
 function peOneOpen(id) {
   PE.oneAuto = false;
@@ -688,7 +692,7 @@ async function peSplitGo() {
   });
   if (!ok) return;
   pePush();
-  ids.forEach(id => { const sl = d.slots[id], [L, R] = res.get(id), ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: false, nw: !!sl.nw, crop: R, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: 'R' }); sl.crop = L; sl.half = 'L'; d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.splitSel.delete(id); });
+  ids.forEach(id => { const sl = d.slots[id], [L, R] = res.get(id), ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: false, nw: !!sl.nw, crop: R, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: 'R' }); sl.crop = L; sl.half = 'L'; d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.splitSel.delete(id); });
   PE.rustle = true; peRender(true); peSay('#peSplitStatus', '');
 }
 /* ---- Clean: the choices are written onto the ticked pages; the pages are drawn cleaned from then on, and the export draws them cleaned from the original scan ---- */
@@ -785,7 +789,7 @@ const PE_CH = 280;
 const peCardSize = sl => { const w = Math.round(PE_CH * peAspect()); return (sl.rot || 0) % 180 ? [PE_CH, w] : [w, PE_CH]; };          // a page turned a quarter takes its own wide shape
 function peDrawCard(card, sl, frame) {
   const cv = card.querySelector('canvas'), rot = sl.rot || 0, side = rot % 180 !== 0, sz = peCardSize(sl);
-  cv.style.aspectRatio = sz[0] + ' / ' + sz[1]; card._ar = sz[1] / sz[0];          // the card keeps its shape while its picture is freed
+  cv.style.aspectRatio = sz[0] + ' / ' + sz[1]; card._ar = sz[1] / sz[0]; card.style.setProperty('--pg-ar', sz[0] + ' / ' + sz[1]);          // the card keeps its shape while its picture is freed
   if (card._far) { if (cv.width !== 1 || cv.height !== 1) { cv.width = 1; cv.height = 1; } return; }          // far off screen: a long score keeps pictures only for the cards near the view
   if (cv.width !== sz[0] || cv.height !== sz[1]) { cv.width = sz[0]; cv.height = sz[1]; }
   const x = cv.getContext('2d'), w = cv.width, h = cv.height;
@@ -965,7 +969,7 @@ function peState() {
     const sl = d.slots[+c.dataset.id]; if (!sl) return; if (!sl.x) pos++;
     const na = tm && (sl.x || (m === 'split' && !!sl.half)), yes = m === 'pages' || !tm ? !sl.x : !na && peTicked(+c.dataset.id);
     if (m === 'pages' || (tm && !na)) { pool++; if (yes) on++; }
-    c.classList.toggle('off', !yes); c.classList.toggle('na', na); c.classList.toggle('cropped', m === 'crop' && !!sl.crop && !sl.half); c.classList.toggle('hid', !!sl.x); c.classList.toggle('lvl', m === 'dim' ? !!dimKey(sl) : m === 'clean' ? peCleaned(sl) : !!(sl.skew || sl.vskew || sl.warp)); { const lv = c.querySelector('.pe-lvl'); lv.textContent = m === 'crop' ? (c.classList.contains('cropped') ? 'Cropped' : 'Shared') : m === 'dim' ? 'Dimmed' : m === 'clean' ? 'Cleaned' : 'Leveled'; if (m === 'crop' && !c.classList.contains('cropped')) lv.title = 'No music on this page, so it takes the same frame as the other pages'; else lv.removeAttribute('title'); } c.setAttribute('aria-pressed', String(yes));
+    c.classList.toggle('off', !yes); c.classList.toggle('na', na); c.classList.toggle('cropped', m === 'crop' && !!sl.crop && !sl.half); c.classList.toggle('hid', !!sl.x); c.classList.toggle('lvl', m === 'erase' ? !!erKey(sl) : m === 'dim' ? !!dimKey(sl) : m === 'clean' ? peCleaned(sl) : !!(sl.skew || sl.vskew || sl.warp)); { const lv = c.querySelector('.pe-lvl'); lv.textContent = m === 'crop' ? (c.classList.contains('cropped') ? 'Cropped' : 'Shared') : m === 'dim' ? 'Dimmed' : m === 'erase' ? 'Erased' : m === 'clean' ? 'Cleaned' : 'Leveled'; if (m === 'crop' && !c.classList.contains('cropped')) lv.title = 'No music on this page, so it takes the same frame as the other pages'; else lv.removeAttribute('title'); } c.setAttribute('aria-pressed', String(yes));
     if (na) c.setAttribute('aria-disabled', 'true'); else c.removeAttribute('aria-disabled');
     const p = c.querySelector('.pe-pos'), nm = c.querySelector('.num'), same = !sl.c && !sl.x && sl.src + 1 === pos, was = PE.posWas.get(+c.dataset.id), np = sl.x ? 0 : pos;
     if (!p._slide && !(roll && was && np !== was.pos)) p.textContent = np || '';          // a number that is about to slide keeps its old digit until its turn
@@ -991,8 +995,8 @@ function peState() {
     if (!was.same && !same && Math.abs(a.nl - b.nl) > 0.25) nm.animate([{ transform: 'translateX(' + (a.nl - b.nl) + 'px)' }, { transform: 'none' }], peRollT());
   });
   PE.dir = new Map();          // used once, so a later move without a set direction never reuses this one
-  const cnt = $('#peCount'), ph = matchMedia('(max-width:520px)').matches; swapText(cnt, m === 'dim' ? peOf(d.order.filter(id => dimKey(d.slots[id])).length, d.order.filter(id => !d.slots[id].x).length) + ' pages dimmed' : ph ? peOf(on, pool) : m === 'pages' ? peOf(on, pool) + ' pages active' : peOf(on, pool) + ' selected', true);          // a phone keeps just the numbers, to leave room for the Pages field
-  $('#peAll').hidden = $('#peNone').hidden = $('#peSelGrp').hidden = $('#pePages').hidden = m === 'dim'; $('#pePages').disabled = !!PE.busy; if (document.activeElement !== $('#pePages')) $('#pePages').value = pePagesText(); $('#peAll').disabled = !!PE.busy || on === pool; $('#peNone').disabled = !!PE.busy || (m === 'pages' ? on <= 1 : on === 0);
+  const cnt = $('#peCount'), ph = matchMedia('(max-width:520px)').matches; swapText(cnt, peNoTicks(m) ? peOf(d.order.filter(id => (m === 'dim' ? dimKey : erKey)(d.slots[id])).length, d.order.filter(id => !d.slots[id].x).length) + (m === 'dim' ? ' pages dimmed' : ' pages erased') : ph ? peOf(on, pool) : m === 'pages' ? peOf(on, pool) + ' pages active' : peOf(on, pool) + ' selected', true);          // a phone keeps just the numbers, to leave room for the Pages field
+  $('#peAll').hidden = $('#peNone').hidden = $('#peSelGrp').hidden = $('#pePages').hidden = peNoTicks(m); $('#pePages').disabled = !!PE.busy; if (document.activeElement !== $('#pePages')) $('#pePages').value = pePagesText(); $('#peAll').disabled = !!PE.busy || on === pool; $('#peNone').disabled = !!PE.busy || (m === 'pages' ? on <= 1 : on === 0);
   peChrome(); rzRefresh();
   if (document.activeElement !== $('#peWmText')) $('#peWmText').value = w.text;
   $('#peWmB').setAttribute('aria-pressed', String(w.b !== false)); $('#peWmI').setAttribute('aria-pressed', String(!!w.i));
@@ -1075,6 +1079,7 @@ function peTypePages() {
 function peAct(act, id) {
   const d = PE.d, sl = d.slots[id], card = $('#peGrid').querySelector('.page-card[data-id="' + id + '"]'); if (!sl) return;
   if (act === 'toggle') {
+    if (PE.mode === 'erase') { peOneOpen(id); return; }          // brushing is done in the large view, so a click on a page opens it
     if (PE.mode === 'pages') {
       if (!sl.x && peIncluded() === 1) { peWarn(tx('pe.keep1')); return; }
       pePush(); sl.x = !sl.x; if (sl.x) edSay('pe', 'skip');
@@ -1093,7 +1098,7 @@ function peAct(act, id) {
     peDrawCard(card, sl); peState(); peGlide(was, cv, ow);
     return;
   }
-  if (act === 'dup') { pePush(); const ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: true, crop: sl.crop ? sl.crop.slice() : null, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: sl.half || '' }); d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.focusId = ni; edSay('pe', 'dup'); }
+  if (act === 'dup') { pePush(); const ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: true, crop: sl.crop ? sl.crop.slice() : null, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: sl.half || '' }); d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.focusId = ni; edSay('pe', 'dup'); }
   else if (act === 'del') { if (!sl.c) return; pePush(); d.order.splice(d.order.indexOf(id), 1); PE.focusId = d.order[Math.max(0, d.order.indexOf(id))] ?? null; edSay('pe', 'del'); }
   else return;
   peRender(true);
@@ -1210,10 +1215,10 @@ async function buildPdfBlob(r, ui) {
   for (let ki = 0; ki < keep.length; ki++) {
     const id = keep[ki]; ui && ui('Processing', ki / keep.length); await tick();
     const sl = r.slots[id]; let pg, R0, dimGeo = null;          // dimGeo: where a vector page shows its Dim boxes (a page drawn as a picture already has them in it)
-    if (sl.warp || sl.bg || sl.sp || enc) {             // a page that needed bending flat, or cleaned, is drawn once from the original scan and saved as a high-quality JPEG (a page that needed bending flat: 200 dpi; a cleaned page: the scan's own resolution, up to 300 dpi)
+    if (sl.warp || sl.bg || sl.sp || erKey(sl) || enc) {          // an erased page is written as a picture, so the erased marks are gone from the file, not covered             // a page that needed bending flat, or cleaned, is drawn once from the original scan and saved as a high-quality JPEG (a page that needed bending flat: 200 dpi; a cleaned page: the scan's own resolution, up to 300 dpi)
       const srcPage = enc ? await pdfjsPageBoxes(S.pdf.doc, sl.src) : srcDoc.getPage(sl.src), intrR = ((srcPage.getRotation().angle || 0) % 360 + 360) % 360, rot = ((sl.rot || 0) % 360 + 360) % 360, cr = sl.crop || [0, 0, 1, 1], mb = pdfVisibleBox(srcPage);
       const Ws = intrR % 180 ? mb.height : mb.width, Hs = intrR % 180 ? mb.width : mb.height, cw = (cr[2] - cr[0]) * Ws, chh = (cr[3] - cr[1]) * Hs, vw0 = rot % 180 ? chh : cw, vh0 = rot % 180 ? cw : chh;
-      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : S.pdf.aspect0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1, f = sl.bg || sl.sp || (enc && !sl.warp) ? Math.min(300 / 72, (await pdfNativeScale(S.pdf.doc, sl.src)) || 300 / 72, 4200 / Math.max(vw0, vh0)) : Math.min(200 / 72, 3600 / Math.max(vw0, vh0));
+      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : S.pdf.aspect0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1, f = sl.bg || sl.sp || erKey(sl) || (enc && !sl.warp) ? Math.min(300 / 72, (await pdfNativeScale(S.pdf.doc, sl.src)) || 300 / 72, 4200 / Math.max(vw0, vh0)) : Math.min(200 / 72, 3600 / Math.max(vw0, vh0));
       const cv = await renderPdfPage(S.pdf.doc, sl.src, Math.round(vw0 * f), Math.round(vh0 * f), rot, null, slotGeo(sl));
       const jpg = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92)), img = await out.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
       pg = out.addPage([tw0, th0]); R0 = 0; if (fit) { const pc = paperOf(cv); pg.drawRectangle({ x: 0, y: 0, width: tw0, height: th0, color: rgb(pc[0] / 255, pc[1] / 255, pc[2] / 255), borderWidth: 0 }); }          // the padding is the page's own paper (read from the cleaned picture)
@@ -1366,7 +1371,102 @@ function peDimClear() {
   const d = PE.d, ids = d.order.filter(id => dimKey(d.slots[id])); if (!ids.length) return;
   pePush(); ids.forEach(id => { d.slots[id].dim = null; }); document.querySelectorAll('#pdfDlg .pe-dim-layer').forEach(l => { l.textContent = ''; }); peState(); peActs(); peSay('#peDimStatus', '');
 }
+/* ---- Erase: brush away stray marks and lines, in the large view. The picture shows the result; a stroke is highlighted while it is drawn, and a settled one only while pointed at (or tapped), with its × ----
+   A stroke is { r, p }: a radius in page heights and a line of points (x, y as fractions of the page as the file draws it, before its turn, crop, and Re-kilter), so it stays on the ink through all of them. The brush is --brush at screen size. One stroke is one History step. */
+const PE_ER = { G: null, hot: null, hideT: 0, space: false, tapT: 0 };
+const erShown = () => { const m = PE.erMap; return PE.mode === 'erase' && PE.one != null && m && m.id === PE.one ? m : null; };
+const erPts = (m, t) => { const out = []; for (let i = 0; i < t.p.length; i += 2) out.push(m.map.to(t.p[i] * m.Ws, t.p[i + 1] * m.Hs)); return out; };
+/* a pointer on the page's picture: its dots, the page fractions there, and the picture's dots per screen pixel */
+function erAt(e) {
+  const m = erShown(); if (!m) return null; const r = $('#peErLayer').getBoundingClientRect(), k = m.w / Math.max(1, r.width), X = (e.clientX - r.left) * k, Y = (e.clientY - r.top) * (m.h / Math.max(1, r.height)), f = m.map.from(X, Y);
+  return { m, k, X, Y, u: f[0] / m.Ws, v: f[1] / m.Hs, on: X >= 0 && Y >= 0 && X <= m.w && Y <= m.h };
+}
+const erBrush = k => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--brush') || '16') / 2 * k;
+function erPaint() {
+  const cv = $('#peErLayer'), m = erShown(); if (!m) return;
+  if (cv.width !== m.w || cv.height !== m.h) { cv.width = m.w; cv.height = m.h; }
+  const g = cv.getContext('2d'), cs = getComputedStyle(document.documentElement), col = n => cs.getPropertyValue(n).trim(), G = PE_ER.G, H = PE_ER.hot;
+  g.clearRect(0, 0, cv.width, cv.height);
+  const show = (t, c) => erTrace(g, erPts(m, t), 2 * Math.max(1, t.r * m.Hs * m.map.sc), c);
+  if (H) show(H.stroke, col('--erase-edge'));
+  if (G && G.s.p.length) show(G.s, col('--erase-live'));
+}
+/* the settled stroke under the pointer, the newest first */
+function erHit(e) {
+  const a = erAt(e); if (!a || !a.on) return null; const list = PE.d.slots[a.m.id].er || [], tol = 3 * a.k;
+  for (let n = list.length - 1; n >= 0; n--) if (erNear(erPts(a.m, list[n]), a.X, a.Y, list[n].r * a.m.Hs * a.m.map.sc + tol)) return { stroke: list[n] };
+  return null;
+}
+function erHot(h) {
+  clearTimeout(PE_ER.hideT); PE_ER.hideT = 0; PE_ER.hot = h; erChip(); erPaint();
+}
+const erHotLater = () => { if (PE_ER.hot && !PE_ER.hideT) PE_ER.hideT = setTimeout(() => { PE_ER.hideT = 0; erHot(null); }, 220); };
+/* the × in the middle of the pointed-at stroke */
+function erChip() {
+  const x = $('#peEraseX'), m = erShown(), H = PE_ER.hot;
+  if (!m || !H || PE_ER.G || !(PE.d.slots[m.id].er || []).includes(H.stroke)) { x.hidden = true; return; }
+  const pts = erPts(m, H.stroke).filter(p => p[0] >= 0 && p[1] >= 0 && p[0] <= m.w && p[1] <= m.h), p = pts[pts.length >> 1]; if (!p) { x.hidden = true; return; }
+  const r = $('#peErLayer').getBoundingClientRect(), s = $('#peCropStage').getBoundingClientRect();
+  x.hidden = false; x.style.transform = 'translate(' + (r.left - s.left + p[0] / m.w * r.width).toFixed(1) + 'px,' + (r.top - s.top + p[1] / m.h * r.height).toFixed(1) + 'px)';
+}
+function erSpace(on) { PE_ER.space = on; $('#peErLayer').classList.toggle('pan', on); if (on) $('#peEraseRing').hidden = true; }
+function erLarge() {
+  const layer = $('#peErLayer'), on = PE.mode === 'erase' && PE.one != null;
+  layer.hidden = !erShown(); if (!on) { PE_ER.G = PE_ER.hot = null; PE_ER.space = false; layer.classList.remove('pan'); $('#peEraseRing').hidden = true; $('#peEraseX').hidden = true; return; }
+  if (PE_ER.G && PE_ER.G.id !== PE.one) PE_ER.G = null;
+  if (PE_ER.hot && !(PE.d.slots[PE.one].er || []).includes(PE_ER.hot.stroke)) PE_ER.hot = null;
+  erChip(); erPaint();
+}
+/* a page's strokes change: one History step; the open picture is drawn again */
+function erSet(id, list) {
+  pePush(); const sl = PE.d.slots[id]; sl.er = list.length ? list : null; PE_ER.hot = null; peState(); peActs();
+  const c = $('#peGrid').querySelector('.page-card[data-id="' + id + '"]'); if (c) peDrawCard(c, sl);
+}
+function erAdd(m, s) {
+  const sl = PE.d.slots[m.id], cv = $('#peCropCv'), pts = erPts(m, s), rs = Math.max(1, s.r * m.Hs * m.map.sc);          // painted onto the picture on show at once, so the mark is gone as the pointer lifts, not when the page has been drawn again
+  const cols = pts.map(p => erSample(cv, p[0], p[1], Math.max(2, rs), m.map.rect) || [255, 255, 255]); erDabs(cv.getContext('2d'), pts, rs, i => cols[i]);
+  erSet(m.id, (sl.er || []).concat(sysErClean(sysErSave([s], erQ)) || []));          // kept exactly as it is saved, so reopened work reads as the same page
+}
+function erBind() {
+  const layer = $('#peErLayer'), x = $('#peEraseX'), ring = $('#peEraseRing'), st = $('#peCropStage'), touches = new Set();
+  const more = e => {
+    const G = PE_ER.G, a = erAt(e); if (!G || !a) return;
+    if (G.pend) { if (Math.hypot(e.clientX - G.start[0], e.clientY - G.start[1]) < DRAG_PX) return; G.pend = null; more({ clientX: G.start[0], clientY: G.start[1] }); }
+    if (!a.on || (G.last && Math.hypot(e.clientX - G.last[0], e.clientY - G.last[1]) < 2.5)) return;          // only points on the page are kept, and a new one once the pointer has moved a little
+    G.last = [e.clientX, e.clientY]; G.s.p.push(+a.u.toFixed(4), +a.v.toFixed(4)); erPaint();
+  };
+  ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, e => setTimeout(() => touches.delete(e.pointerId)), true));          // a pointer lifted elsewhere (a Space-drag the stage took over) is not left counted as a second finger
+  layer.addEventListener('pointerdown', e => {
+    touches.add(e.pointerId); if (PE_ER.G || touches.size > 1) { PE_ER.G = null; erPaint(); return; }          // a second finger: not a stroke
+    const a = erAt(e); if (!a || e.button !== 0 || PE_ER.space || PE.busy) return; e.preventDefault();
+    const hit = e.pointerType !== 'mouse' ? erHit(e) : null; erHot(null);
+    PE_ER.G = { id: a.m.id, pid: e.pointerId, s: { r: Math.max(0.0001, +(erBrush(a.k) / (a.m.map.sc * a.m.Hs)).toFixed(4)), p: [] }, last: null, start: [e.clientX, e.clientY], pend: hit ? hit.stroke : null };          // a touch on a settled stroke shows its × (a drag from it still brushes)
+    try { layer.setPointerCapture(e.pointerId); } catch (_) {}
+    if (!PE_ER.G.pend) more(e);
+  });
+  layer.addEventListener('pointermove', e => {
+    if (PE_ER.G && e.pointerId === PE_ER.G.pid) more(e);
+    const a = erAt(e), s = st.getBoundingClientRect(); ring.hidden = PE_ER.space || !a; ring.style.transform = 'translate(' + (e.clientX - s.left - st.clientLeft) + 'px,' + (e.clientY - s.top - st.clientTop) + 'px)';
+    if (PE_ER.G || e.pointerType !== 'mouse') return;
+    const h = erHit(e); if (h) erHot(h); else erHotLater();
+  });
+  const end = e => {
+    const G = PE_ER.G; if (!G || e.pointerId !== G.pid) return; PE_ER.G = null; const m = erShown();
+    if (e.type === 'pointerup' && m && m.id === G.id) { if (G.pend) { erHot({ stroke: G.pend }); PE_ER.tapT = performance.now(); return; } if (G.s.p.length) { erAdd(m, G.s); } }
+    erPaint();
+  };
+  layer.addEventListener('pointerup', end); layer.addEventListener('pointercancel', end);
+  layer.addEventListener('pointerleave', e => { ring.hidden = true; if (e.pointerType === 'mouse' && !x.matches(':hover')) erHotLater(); });
+  x.addEventListener('pointerenter', () => { clearTimeout(PE_ER.hideT); PE_ER.hideT = 0; });
+  x.addEventListener('pointerleave', erHotLater);
+  x.addEventListener('click', () => { if (performance.now() - PE_ER.tapT < 500) return; const m = erShown(), H = PE_ER.hot; if (m && H) erSet(m.id, PE.d.slots[m.id].er.filter(t => t !== H.stroke)); });          // the click that follows the tap which showed the × is not a press on it
+  st.addEventListener('wheel', () => { if (PE_ER.hot) erHot(null); }, { passive: true });
+  document.addEventListener('keyup', e => { if (e.key === ' ' && PE_ER.space) { e.preventDefault(); erSpace(false); } });
+  window.addEventListener('blur', () => erSpace(false));
+  x.title = tx('sys.erase.x'); x.setAttribute('aria-label', tx('sys.erase.x.aria'));
+}
 function peBind() {
+  erBind();
   const grid = $('#peGrid');
   $('#peWrap').addEventListener('scroll', () => { if (!PE.scRaf && document.querySelector('#peGrid .page-card.loading')) PE.scRaf = requestAnimationFrame(() => { PE.scRaf = 0; peLoadPill(); }); }, { passive: true });          // a waiting page scrolled into view asks for the pill
   if (window.ResizeObserver) new ResizeObserver(() => { const w = grid.getBoundingClientRect().width; if (w !== PE.gw) { PE.gw = w; if (!PE.zRaf) peGridMetrics(); } }).observe(grid);          // the cards' bands follow where the cards sit when the window or the number of columns changes
@@ -1460,7 +1560,8 @@ function peBind() {
   $('#peCancel').addEventListener('click', () => peLeave().then(ok => { if (ok) closePdfEditor(); })); $('#peDone').addEventListener('click', () => peLeave().then(ok => { if (ok) peApply(); })); $('#peExpStop').addEventListener('click', () => { PE.expStop = true; });
 }
 function peKey(e) {
-  if (e.key === 'Escape') { e.preventDefault(); if (PE.drag) { peDragEnd(true); } else if (PE.one != null) peOneClose(); else if (PE.mode !== 'pages') peTool('pages'); else peLeave().then(ok => { if (ok) closePdfEditor(); }); return; }
+  if (e.key === ' ' && PE.mode === 'erase' && PE.one != null && $('#peCropStage').matches(':hover') && !(e.target.closest && e.target.closest('input, select, textarea'))) { e.preventDefault(); erSpace(true); return; }          // over the page, Space holds it for dragging; elsewhere it presses the focused button
+  if (e.key === 'Escape') { e.preventDefault(); if (PE_ER.G) { PE_ER.G = null; erPaint(); } else if (PE.drag) { peDragEnd(true); } else if (PE.one != null) peOneClose(); else if (PE.mode !== 'pages') peTool('pages'); else peLeave().then(ok => { if (ok) closePdfEditor(); }); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) peRedo(); else peUndo(); return; }
   if (PE.mode === 'dim' && (e.key === 'Delete' || e.key === 'Backspace') && !(e.target.closest && e.target.closest('input, select, textarea')) && dimSelectedDelete()) { e.preventDefault(); return; }
   if (PE.one != null && !(e.target.closest && e.target.closest('input, select, textarea')) && !e.ctrlKey && !e.metaKey && ['+', '=', '-', '_', '0'].includes(e.key)) { e.preventDefault(); if (e.key === '0') peZoomReset(true); else peZoomAt(PE.zm.z * (e.key === '-' || e.key === '_' ? 1 / 1.6 : 1.6), null, null, true); return; }

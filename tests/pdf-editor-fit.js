@@ -4,7 +4,7 @@
 // Run with the app served on port 8123:  S=tests/fixtures NODE_PATH=$HOME/keyframes-tests/node_modules node tests/pdf-editor-fit.js
 const { chromium } = require('playwright-core');
 const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
-const TOOLS = ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm'];
+const TOOLS = ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm'];
 // the measurement, run in the page for the tool on show
 const look = () => {
   const r = s => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null; };

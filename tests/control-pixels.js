@@ -36,7 +36,7 @@ const base = 'http://localhost:' + (process.env.PORT || 8123);
   for (const t of ['noise', 'spec', 'eq', 'imager', 'fades', 'level']) { await p.evaluate(t => aeTool(t), t); await p.waitForTimeout(1300); await check('audio ' + t); }
   await p.evaluate(() => { const c = document.querySelector('#audioDlg .dlg-close, #audioDlg [data-close], #aeClose'); if (c) c.click(); }); await p.waitForTimeout(500);
   await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(1200); await check('pdf editor');
-  for (const t of ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(1400); await check('pdf ' + t); }
+  for (const t of ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(1400); await check('pdf ' + t); }
   ok('every control on every screen is a whole number of pixels tall and sits on a whole pixel (' + total + ' measured)', !bad.length && total > 300, bad.slice(0, 12).join(' | '));
   const guard = await p.evaluate(() => (window.uiGuard ? uiGuard.scan().map(g => g[2]) : []));
   ok('uiGuard reports nothing on the last screen', !guard.length, guard.join(' | '));

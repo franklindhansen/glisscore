@@ -36,7 +36,7 @@ const FX = process.env.S || 'tests/fixtures';
   await p.evaluate(() => { aeTool('level'); const r = document.querySelector('input[name=aeNormMode][value=loud]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(1200); await check('audio Level, Loudness'); await tipsHere();
   await p.evaluate(() => { const c = document.querySelector('#aeCancel'); if (c) c.click(); }); await p.waitForTimeout(600);
   await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(1200); await check('pdf editor'); await tipsHere();
-  for (const t of ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(1400); await check('pdf ' + t); await tipsHere(); }
+  for (const t of ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(1400); await check('pdf ' + t); await tipsHere(); }
   ok('the five spacing tokens are 2, 4, 8, 12, and 16px', (await p.evaluate(textScan, 'tokens')).T && JSON.stringify(Object.values((await p.evaluate(textScan, 'tokens')).T)) === '[2,4,8,12,16]', JSON.stringify((await p.evaluate(textScan, 'tokens')).T));
   const seen = new Set(), uniq = bad.filter(x => { const k = x.replace(/^[^:]*: /, ''); if (seen.has(k)) return false; seen.add(k); return true; });
   uniq.slice(0, 400).forEach(x => ok(x, false));

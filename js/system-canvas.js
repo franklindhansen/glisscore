@@ -435,11 +435,10 @@ const eraseBoxAt = (t, x, y) => t.list.find(b => sysInCut(b, x, y));
 /* the settled stroke under the pointer on a system: { box, stroke } (the newest first) */
 function eraseHit(e) {
   const t = eraseTarget(); if (!t || !SEL.geo) return null; const geo = SEL.geo, p = erasePt(e), box = eraseBoxAt(t, p.x, p.y); if (!box || !box.er) return null;
-  const px = p.x * geo.pa, tol = 3 * p.sx / geo.u, d2 = (ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, k = l ? clamp(((px - ax) * dx + (p.y - ay) * dy) / l, 0, 1) : 0, X = ax + k * dx - px, Y = ay + k * dy - p.y; return Math.hypot(X, Y); };
+  const px = p.x * geo.pa, tol = 3 * p.sx / geo.u;
   for (let n = box.er.length - 1; n >= 0; n--) {
-    const t2 = box.er[n], q = t2.p.length >> 1, lim = t2.r + tol; let near = false;
-    for (let i = 0; i < q && !near; i++) { const ax = t2.p[2 * i] * geo.pa, ay = t2.p[2 * i + 1]; if (i ? d2(t2.p[2 * i - 2] * geo.pa, t2.p[2 * i - 1], ax, ay) <= lim : Math.hypot(ax - px, ay - p.y) <= lim) near = true; }
-    if (near) return { box, stroke: t2 };
+    const t2 = box.er[n], pts = []; for (let i = 0; i < t2.p.length; i += 2) pts.push([t2.p[i] * geo.pa, t2.p[i + 1]]);
+    if (erNear(pts, px, p.y, t2.r + tol)) return { box, stroke: t2 };
   }
   return null;
 }
@@ -498,12 +497,9 @@ function selErasePaint(g, list) {
   list.forEach(b => {
     const all = (b.er || []).concat(G && G.box === b && G.s.p.length ? [G.s] : []); if (!all.length) return;
     g.save(); g.beginPath(); g.rect(ox + b.left * pa * u, oy + b.top * u, (b.right - b.left) * pa * u, (b.bottom - b.top) * u); g.clip();
-    g.lineCap = g.lineJoin = 'round';
     all.forEach(t => {
-      g.strokeStyle = G && t === G.s ? live : t === hot ? edge : set; g.lineWidth = 2 * t.r * u; g.beginPath();
-      for (let i = 0; i < t.p.length; i += 2) { const X = ox + t.p[i] * pa * u, Y = oy + t.p[i + 1] * u; if (i) g.lineTo(X, Y); else g.moveTo(X, Y); }
-      if (t.p.length === 2) g.lineTo(ox + t.p[0] * pa * u + 0.01, oy + t.p[1] * u);          // a single point is a dot
-      g.stroke();
+      const pts = []; for (let i = 0; i < t.p.length; i += 2) pts.push([ox + t.p[i] * pa * u, oy + t.p[i + 1] * u]);
+      erTrace(g, pts, 2 * t.r * u, G && t === G.s ? live : t === hot ? edge : set);
     });
     g.restore();
   });

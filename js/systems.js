@@ -602,8 +602,8 @@ const SYS = {
     this.pend.forEach(f => f.res(null)); this.pend.clear(); this.job = null; this.loadedMsg = null; if (this.prog) sysProg(null);
   }
 };
-/* what a page's systems depend on: the edits that change its picture (Crop, Re-kilter, tilt correction, turning) */
-const sysGeo = sl => [sl.src, sl.rot || 0, sl.crop ? sl.crop.join(',') : '', sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.half || ''].join('|');
+/* what a page's systems depend on: the edits that change its picture (Crop, Re-kilter, tilt correction, turning, Erase) */
+const sysGeo = sl => [sl.src, sl.rot || 0, sl.crop ? sl.crop.join(',') : '', sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.half || ''].concat(erKey(sl) || []).join('|');          // strokes only when there are some, so saved work without any is not found again
 /* what a page's picture in System depends on: the same, plus the edits that change only how it looks (Clean, Dim, the watermark), which never move its systems */
 const sysLook = sl => [sysGeo(sl), sl.bg || 0, sl.sp || 0, dimKey(sl), S.pdf.wm && S.pdf.wm.on && !sl.nw ? JSON.stringify(S.pdf.wm) : ''].join('|');
 /* A page edited since its systems were found is found again and loses its hand marks; the toast names it. Untouched pages keep theirs. */
@@ -929,16 +929,6 @@ function sysStepName(a, b) {
   const n = m => Object.values(m).reduce((u, r) => u + r.systems.reduce((v, q) => v + (q.er ? q.er.length : 0), 0), 0);
   return tx(n(b) < n(a) ? 'sys.erase.remove' : 'sys.erase.step');
 }
-/* the paper beside a spot: the middle of the lightest quarter of a wide ring of dots around the brush (ink is darker than paper, and a mark bigger than the brush fills most of a near ring), so a clean page gives its exact white and a stained scan its own tone there. rr: the brush's radius in the page drawing's dots. */
-function sysErSample(ent, cx, cy, rr) {
-  const cv = ent.cv, R = Math.ceil(rr * 3.1) + 2, x0 = clamp(Math.floor(cx - R), 0, cv.width - 1), y0 = clamp(Math.floor(cy - R), 0, cv.height - 1), x1 = clamp(Math.ceil(cx + R), x0 + 1, cv.width), y1 = clamp(Math.ceil(cy + R), y0 + 1, cv.height), w = x1 - x0, h = y1 - y0;
-  const d = cv.getContext('2d').getImageData(x0, y0, w, h).data, list = [];
-  [1.25, 1.75, 2.4, 3.0].forEach((k, j) => { for (let a = 0; a < 14; a++) { const ang = a / 14 * 6.2832 + j * 0.45, X = Math.round(cx + Math.cos(ang) * rr * k) - x0, Y = Math.round(cy + Math.sin(ang) * rr * k) - y0; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const i = (Y * w + X) * 4; list.push([d[i], d[i + 1], d[i + 2]]); } });
-  if (!list.length) return null;
-  list.sort((p, q) => q[0] + q[1] + q[2] - p[0] - p[1] - p[2]);          // light to dark
-  const top = list.slice(0, Math.max(1, list.length >> 2)), mid = c => { const v = top.map(q => q[c]).sort((p, q) => p - q); return v[v.length >> 1]; };
-  return [mid(0), mid(1), mid(2)];
-}
 /* Draws a box's eraser strokes on its sheet (c): along each stroke, round dabs of the paper sampled beside each point, feathered at the rim, inside the cut so the paper around the system is never patched. (x, y, f.dw, f.dh): where the system lies on the sheet; (sx, sy, sw, sh): the part of the page drawing it was cut from. */
 let SYS_ERT = null;          // the offscreen sheet a fading stroke is drawn on whole, then laid on at its opacity (so its overlapping dabs do not add up)
 function sysEraseDraw(c, ent, box, f, x, y, sx, sy, sw, sh, paper, fade) {
@@ -952,13 +942,9 @@ function sysEraseDraw(c, ent, box, f, x, y, sx, sy, sw, sh, paper, fade) {
     const a = fade ? sysErAlpha(t) : 1; if (a <= 0.002) return;
     let cx = c; if (a < 1) { if (!SYS_ERT) SYS_ERT = document.createElement('canvas'); if (SYS_ERT.width !== c.canvas.width || SYS_ERT.height !== c.canvas.height) { SYS_ERT.width = c.canvas.width; SYS_ERT.height = c.canvas.height; } cx = SYS_ERT.getContext('2d'); cx.clearRect(0, 0, SYS_ERT.width, SYS_ERT.height); clip(cx); }
     const n = t.p.length >> 1, rr = Math.max(2, t.r * ph); let k = ent.er.get(t); if (!k) { k = { n: 0, cols: [] }; ent.er.set(t, k); }
-    for (let i = k.n; i < n; i++) k.cols[i] = sysErSample(ent, t.p[2 * i] * pw, t.p[2 * i + 1] * ph, rr); k.n = n;
-    const rs = Math.max(1, t.r * ph * kx), dab = (X, Y, col) => { const g = cx.createRadialGradient(X, Y, 0, X, Y, rs), q = 'rgba(' + col.join(',') + ','; g.addColorStop(0, q + '1)'); g.addColorStop(0.8, q + '1)'); g.addColorStop(1, q + '0)'); cx.fillStyle = g; cx.fillRect(X - rs, Y - rs, 2 * rs, 2 * rs); };
-    const at = i => [(t.p[2 * i] * pw - sx) * kx + x, (t.p[2 * i + 1] * ph - sy) * ky + y], col = i => k.cols[i] || paper;
-    for (let i = 0; i < n; i++) {
-      const b = at(i); if (i) { const p0 = at(i - 1), ca = col(i - 1), cb = col(i), m = Math.max(1, Math.ceil(Math.hypot(b[0] - p0[0], b[1] - p0[1]) / Math.max(1, rs * 0.3))); for (let q = 1; q < m; q++) { const u = q / m; dab(p0[0] + (b[0] - p0[0]) * u, p0[1] + (b[1] - p0[1]) * u, ca.map((v, j) => Math.round(v + (cb[j] - v) * u))); } }
-      dab(b[0], b[1], col(i));
-    }
+    for (let i = k.n; i < n; i++) k.cols[i] = erSample(ent.cv, t.p[2 * i] * pw, t.p[2 * i + 1] * ph, rr); k.n = n;
+    const pts = []; for (let i = 0; i < n; i++) pts.push([(t.p[2 * i] * pw - sx) * kx + x, (t.p[2 * i + 1] * ph - sy) * ky + y]);
+    erDabs(cx, pts, Math.max(1, t.r * ph * kx), i => k.cols[i] || paper);
     if (cx !== c) { cx.restore(); c.globalAlpha = a; c.drawImage(SYS_ERT, 0, 0); c.globalAlpha = 1; }
   });
   c.restore();
