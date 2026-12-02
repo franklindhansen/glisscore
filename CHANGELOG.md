@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.55
+
+Erase stray marks and lines from a page in the PDF Editor. Turned pages now show correctly there.
+
 ## 1.2.54
 
 Add more audio files from the timeline, get asked before several parts are replaced, and see each part numbered once.
