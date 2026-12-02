@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.53
+
+The divider beside the speed gauge shows again.
+
 ## 1.2.52
 
 Show system labels works again on reopened work, older saved work finds its systems again, and audio messages are shorter.
