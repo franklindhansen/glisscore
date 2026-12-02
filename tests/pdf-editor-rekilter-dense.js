@@ -22,7 +22,7 @@ const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' +
       return sc;
     };
     const lean = sc => { const l = peLean(sc, 0, peInkBox(sc, 0.01)); return { deg: l.deg, n: sc.n }; };
-    const fit = sc => { const f = peFit(sc, peInkBox(sc, 0.01)); return { a: f.a, gain: +f.gain.toFixed(3), n: sc.n, step: Math.max(1, Math.floor(Math.sqrt(sc.n / 50000))) }; };
+    const fit = sc => { const f = peFit(sc, peInkBox(sc, 0.01)); return { a: f.a, gain: +f.gain.toFixed(3), n: sc.n, step: Math.max(1, Math.floor(sc.n / 50000)) }; };
     return { light: fit(page(0.8, 0)), dense: fit(page(0.8, 170)), level: fit(page(0, 170)), leanDense: lean(strokes(1, 170)), leanLevel: lean(strokes(0, 170)) };
   });
   ok('a light tilted page reads its tilt', Math.abs(Math.abs(r.light.a) - 0.8) < 0.15, JSON.stringify(r.light));

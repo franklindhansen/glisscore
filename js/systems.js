@@ -24,17 +24,17 @@ async function sysPicScan(idx, raw) {
    4. A system reaches up and down to the music attached to it, and stops at the blank space between it and its neighbor.
    5. Its left and right edges are its staves' line ends, reaching out only over ink attached to them (a brace, a bracket, a bar line), so a name, a page number, a margin note, or a scan shadow never moves them;
       an edge far from the page's other systems, with plain staff ends that are not, goes back to the staff ends. */
-function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
+function sysDetectCore(ink, w, h, deg, reg, diag, labels, bend) {
   const X0 = Math.max(0, Math.floor(reg[0])), Y0 = Math.max(0, Math.floor(reg[1])), X1 = Math.min(w, Math.ceil(reg[2])), Y1 = Math.min(h, Math.ceil(reg[3])), W = X1 - X0;
   const none = { systems: [], staves: 0, d: 0 };
   if (W < 40 || Y1 - Y0 < 40) return none;
   let px = ink;
-  if (Math.abs(deg) > 0.05) {                         // turn the picture level; each new dot looks up the old dot it came from
+  if (Math.abs(deg) > 0.05 || bend) {                 // each new dot looks up the old dot it came from
     const out = new Uint8Array(w * h), a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), cx = w / 2, cy = h / 2;
+    const left = labels ? Math.max(0, X0 - Math.round(0.1 * w)) : X0;
     for (let Y = Y0; Y < Y1; Y++) {
-      const yy = Y - cy;
-      for (let X = X0; X < X1; X++) {
-        const xx = X - cx, sx = Math.round(xx * c - yy * s + cx), sy = Math.round(xx * s + yy * c + cy);
+      for (let X = left; X < X1; X++) {
+        const xx = X - cx, yy = Y - cy + (bend ? bend(X) : 0), sx = Math.round(xx * c - yy * s + cx), sy = Math.round(xx * s + yy * c + cy);
         if (sx >= 0 && sx < w && sy >= 0 && sy < h && ink[sy * w + sx]) out[Y * w + X] = 1;
       }
     }
@@ -146,11 +146,19 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
       r = e + 1;
     }
     let nt = 0; for (let q = 0; q < n; q++) if (!isText[q]) nt++;
-    let bars = 0, inBar = false;
+    const throughStaff = (x, from, to) => {
+      let hits = 0;
+      for (let y = from; y <= to; y++) { const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) hits++; }
+      return hits >= to - from - 1;
+    };
+    let bars = 0, inBar = false, lastBar = -Infinity;
     if (nt >= Math.max(2, n * 0.3)) {
       for (let x = xa; x <= xb; x++) {
         let c = 0; for (let y = ya; y <= yb; y++) { if (isText[y - ya]) continue; const i = y * w + x; if (px[i] || px[i - 1] || px[i + 1]) c++; }
-        const on = c >= nt * 0.93; if (on && !inBar) bars++; inBar = on;
+        // On a bowed scan, a tear or dense stems can cross the gap. A bar line continues through both staves.
+        const on = c >= nt * 0.93 && (!bend || throughStaff(x, Math.ceil(a.top), Math.floor(b.bot)));
+        if (on && !inBar && (!bend || x - lastBar >= 2 * dd)) { bars++; lastBar = x; }
+        inBar = on;
       }
     }
     if (rec) { rec.textRows = n - nt; rec.bars = bars; rec.rule = bars >= 2 ? 'joined: bar lines through the non-text rows' : 'split: no left system line, and ' + bars + ' bar line(s) through the non-text rows'; }
@@ -205,7 +213,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
       const lo = Math.max(0, X0 - Math.round(0.1 * w), Math.round(q.x0 - 25 * d)), xs = q.e0 - 1;          // (the music's box leaves out small ink near the page's side, and names are small: a tenth of the width is looked at beyond it)
       if (xs - lo < 3 || s1 <= s0) return;
       const ww = xs - lo + 1, fill = Math.max(2, Math.round(0.6 * d));
-      const pieces = (r0, r1) => {          // the text-sized pieces of ink in rows r0 to r1, in page dots
+      const pieces = (r0, r1, whole) => {          // the text-sized pieces of ink in rows r0 to r1, in page dots
         const hh = r1 - r0 + 1, m = new Uint8Array(ww * hh), lab = new Int32Array(ww * hh), comps = [];
         for (let y = 0; y < hh; y++) { let last = -1000; for (let x = 0; x < ww; x++) if (px[(r0 + y) * w + lo + x]) { if (x - last - 1 <= fill && last >= 0) for (let q2 = last + 1; q2 < x; q2++) m[y * ww + q2] = 1; m[y * ww + x] = 1; last = x; } }
         for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) {
@@ -216,10 +224,14 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
             for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const ny = cy + oy, nx = cx + ox; if (ny < 0 || nx < 0 || ny >= hh || nx >= ww) continue; const j = ny * ww + nx; if (!lab[j] && m[j]) { lab[j] = id; st.push(j); } }
           }
         }
-        return comps.filter(c => { const th = c.y1 - c.y0 + 1; return th >= 0.7 * d && th <= 3.2 * d; }).map(c => ({ x0: c.x0, x1: c.x1, y0: r0 + c.y0, y1: r0 + c.y1 }));
+        return comps.filter(c => {
+          const th = c.y1 - c.y0 + 1;
+          const besideTop = whole && i === 0 && r0 + c.y0 <= q.top + d && r0 + c.y1 >= q.top - d && c.x1 - c.x0 >= d;
+          return th >= 0.7 * d && th <= (besideTop ? 4.5 : 3.2) * d;
+        }).map(c => ({ x0: c.x0, x1: c.x1, y0: r0 + c.y0, y1: r0 + c.y1 }));
       };
       // the pieces in the staff's own rows, and the whole words that reach into them from just above or below (a measure number over the top line, measured whole)
-      const text = pieces(s0, s1).concat(pieces(Math.max(0, s0 - Math.round(2 * d)), Math.min(h - 1, s1 + Math.round(2 * d))).filter(c => c.y1 >= s0 && c.y0 <= s1)).sort((a1, c1) => c1.x1 - a1.x1); let cur = ww;
+      const text = pieces(s0, s1, false).concat(pieces(Math.max(0, s0 - Math.round(2 * d)), Math.min(h - 1, s1 + Math.round(2 * d)), true).filter(c => c.y1 >= s0 && c.y0 <= s1)).sort((a1, c1) => c1.x1 - a1.x1); let cur = ww;
       for (const c of text) if (cur - c.x1 - 1 <= 4 * d) cur = Math.min(cur, c.x0);
       if (cur < ww) { q.e0 = Math.min(q.e0, lo + cur); q.lbl = true; any = true; }
     });
@@ -266,6 +278,26 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
       return e;
     };
     up = trim(up, -1, t0); dn = trim(dn, 1, b0);
+    // A plate number is a compact line centered below the last system, sometimes with small print beside or below it.
+    if (k === sys.length - 1) {
+      const width = sx1 - sx0, mid = (sx0 + sx1) / 2;
+      let previous = b0;
+      for (let first = b0 + 1; first <= dn;) {
+        if (cnt(first) < 3) { first++; continue; }
+        let end = first, left = sx1, right = sx0, centerInk = 0, allInk = 0;
+        for (; end <= dn && cnt(end) >= 3; end++) {
+          for (let x = sx0; x < sx1; x++) if (px[end * w + x]) {
+            allInk++;
+            if (Math.abs(x - mid) <= 0.1 * width) { centerInk++; left = Math.min(left, x); right = Math.max(right, x); }
+          }
+        }
+        const span = right - left + 1;
+        if (first - b0 >= 2 * d && first - previous >= d && end - first <= 2.3 * d && centerInk >= 0.7 * allInk && span >= 5 * d && span <= 0.16 * width && Math.abs(left + right - 2 * mid) <= 0.08 * width) {
+          dn = previous; stopDn = 'plate number'; break;
+        }
+        previous = end - 1; first = end;
+      }
+    }
     for (let k2 = 0; k2 < 3 && up - 1 >= limUp && cnt(up - 1) >= 1; k2++) up--;          // the last rows of a stroke that runs past the staff (a bar line) are thin
     for (let k2 = 0; k2 < 3 && dn + 1 <= limDn && cnt(dn + 1) >= 1; k2++) dn++;
     if (diag) reachD.push({ limUp: limUp / h, limDn: (limDn + 1) / h, stopUp, stopDn });
@@ -300,6 +332,42 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels) {
 /* The whole measuring of one page, for a worker (it runs there with no outside names; the page's own thread draws the page and reads its pixels, nothing more).
    rgba: the page's pixels; k: how dark a dot must be, against the paper, to count as ink. The grey, the paper, the threshold, the music's box, the tilt, and the finder are the same steps the page's own thread took before. */
 const SYS_LEVEL = 0.2;          // degrees of tilt that the page is leveled for while measuring: less moves a staff line by under its own thickness across the page, and turning the picture only breaks its lines into steps
+/* A bowed page spreads its staff lines over many rows. Look for the bend that brings their ink back into sharp rows. */
+function sysBow(ink, w, h, reg, deg) {
+  const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), cx = w / 2, cy = h / 2;
+  const half = (reg[2] - reg[0]) * w / 2, mid = (reg[0] + reg[2]) * w / 2;
+  const xs = [], ys = [], squares = [];
+  for (let y = Math.ceil(reg[1] * h); y < reg[3] * h; y++) {
+    for (let x = Math.ceil(reg[0] * w) + y % 5; x < reg[2] * w; x += 5) {
+      if (!ink[y * w + x]) continue;
+      const u = ((x - cx) * c + (y - cy) * s + cx - mid) / half;
+      xs.push(u); squares.push(u * u); ys.push((y - cy) * c - (x - cx) * s + cy);
+    }
+  }
+  const rows = new Int32Array(h);
+  const score = (slope, bow) => {
+    rows.fill(0);
+    for (let i = 0; i < ys.length; i++) {
+      const y = Math.round(ys[i] - slope * xs[i] - bow * squares[i]);
+      if (y >= 0 && y < h) rows[y]++;
+    }
+    let sharp = 0;
+    for (let y = 1; y < h; y++) sharp += (rows[y] - rows[y - 1]) ** 2;
+    return sharp;
+  };
+  const level = score(0, 0);
+  let best = level, slope = 0, bow = 0;
+  const tryBend = (m, k) => {
+    const sharp = score(m, k);
+    if (sharp > best) { best = sharp; slope = m; bow = k; }
+  };
+  const step = Math.max(3, Math.round(half / 140));
+  for (let k = -12; k <= 12; k++) for (let m = -4; m <= 4; m++) tryBend(m * step, k * step);
+  const coarseSlope = slope, coarseBow = bow;
+  for (let k = -step; k <= step; k++) for (let m = -step; m <= step; m++) tryBend(coarseSlope + m, coarseBow + k);
+  if (Math.abs(bow) < 2 * step || best < 1.5 * level) return null;
+  return { at: x => { const u = (x - mid) / half; return slope * u + bow * u * u; }, apex: mid - half * slope / (2 * bow) };
+}
 function sysMeasure(rgba, w, h, k, diag, labels) {
   const px = new Uint8ClampedArray(rgba), g = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
@@ -308,10 +376,28 @@ function sysMeasure(rgba, w, h, k, diag, labels) {
   const lim = Math.max(30, bg * k), ink = new Uint8Array(w * h); let n = 0; for (let i = 0; i < g.length; i++) if (g[i] < lim) { ink[i] = 1; n++; }
   const sc = { w, h, ink, n }, reg = peInkBox(sc, 0);
   if (!reg) return { systems: [], staves: 0, d: 0, tilt: 0, bare: true };
-  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, lv = Math.abs(tilt) >= SYS_LEVEL ? tilt : 0, m = sysDetectCore(ink, w, h, lv, [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h], diag, labels);
-  if (lv) {          // measured on the level picture, the systems and their staves are laid back on the page as it is shown: each box grows to hold its turned corners
+  const t = peTilt(sc), tilt = t.gain > 0.03 ? t.deg : 0, lv = Math.abs(tilt) >= SYS_LEVEL ? tilt : 0;
+  const region = [reg[0] * w, reg[1] * h, reg[2] * w, reg[3] * h];
+  let m = sysDetectCore(ink, w, h, lv, region, diag, labels), bend = null;
+  const wide = r => (r.stv || []).filter(q => q.x1 - q.x0 >= 0.55 * (reg[2] - reg[0])).length;
+  if (wide(m) < m.staves / 2 || !m.staves || m.d * 40 > region[2] - region[0]) {
+    const fit = sysBow(ink, w, h, reg, lv);
+    if (fit) {
+      const curved = sysDetectCore(ink, w, h, lv, region, diag, labels, fit.at);
+      if (curved.staves >= m.staves && wide(curved) > wide(m) && curved.systems.length) { m = curved; bend = fit; }
+    }
+  }
+  if (lv || bend) {          // lay the measured boxes and staves back on the page as it is shown
     const a = lv * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), cx = w / 2, cy = h / 2, cl = v => Math.min(1, Math.max(0, v));
-    const onPage = (l, t, r, b) => { const xs = [], ys = []; for (const [x, y] of [[l, t], [r, t], [l, b], [r, b]]) { const X = x * w - cx, Y = y * h - cy; xs.push((X * c - Y * s + cx) / w); ys.push((X * s + Y * c + cy) / h); } return [cl(Math.min(...xs)), cl(Math.min(...ys)), cl(Math.max(...xs)), cl(Math.max(...ys))]; };
+    const onPage = (l, t, r, b) => {
+      const xs = [], ys = [];
+      if (bend) {
+        const shifts = [bend.at(l * w), bend.at(r * w), bend.at(Math.max(l * w, Math.min(r * w, bend.apex)))];
+        t += Math.min(...shifts) / h; b += Math.max(...shifts) / h;
+      }
+      for (const [x, y] of [[l, t], [r, t], [l, b], [r, b]]) { const X = x * w - cx, Y = y * h - cy; xs.push((X * c - Y * s + cx) / w); ys.push((X * s + Y * c + cy) / h); }
+      return [cl(Math.min(...xs)), cl(Math.min(...ys)), cl(Math.max(...xs)), cl(Math.max(...ys))];
+    };
     m.systems.forEach(o => { [o.left, o.top, o.right, o.bottom] = onPage(o.left, o.top, o.right, o.bottom); });
     for (let k = 1; k < m.systems.length; k++) { const A = m.systems[k - 1], B = m.systems[k]; if (A.bottom > B.top) A.bottom = B.top = (A.bottom + B.top) / 2; }          // two systems close together meet halfway, never overlap
     (m.stv || []).forEach(q => { const e = onPage(q.e0, q.top, q.e1, q.bot); [q.x0, q.top, q.x1, q.bot] = onPage(q.x0, q.top, q.x1, q.bot); q.e0 = e[0]; q.e1 = e[2]; });
@@ -478,7 +564,7 @@ const SYS = {
   lanes() { return clamp(Math.round((navigator.hardwareConcurrency || 2) / 3), 1, 3); },
   worker(k) {
     if (this.ws[k]) return this.ws[k];
-    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',SYS_LEVEL=' + SYS_LEVEL + ',sysDetectCore=' + sysDetectCore.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k,false,m.lab)});};';
+    const clampFn = (v, a, b) => Math.min(b, Math.max(a, v)), src = 'const clamp=' + clampFn.toString() + ',peInkBox=' + peInkBox.toString() + ',peTilt=' + peTilt.toString() + ',SYS_LEVEL=' + SYS_LEVEL + ',sysDetectCore=' + sysDetectCore.toString() + ',sysBow=' + sysBow.toString() + ',sysMeasure=' + sysMeasure.toString() + ';onmessage=e=>{const m=e.data;postMessage({id:m.id,r:sysMeasure(m.rgba,m.w,m.h,m.k,false,m.lab)});};';
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     const w = this.ws[k] = new Worker(url); URL.revokeObjectURL(url);
     w.onmessage = e => { const f = this.pend.get(e.data.id); if (f) { this.pend.delete(e.data.id); f.res(e.data.r); } };

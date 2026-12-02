@@ -4,11 +4,11 @@
 // With LOOKALIKE_PDF set to a local three-page picture of the orchestral and voice-and-piano systems, its splits are shown the same way (skipped without it).
 // Run with the app served on port 8123:  NODE_PATH=$HOME/keyframes-tests/node_modules node tests/system-detect-engraved.js
 const { chromium } = require('playwright-core');
-const { PDFDocument, StandardFonts, rgb } = require('../vendor/pdf-lib.min.js');
+const { PDFDocument, StandardFonts, degrees, rgb } = require('../vendor/pdf-lib.min.js');
 const fs = require('fs');
 const PW = 595, PH = 842, DOT = PW / 1600, D = 5.5, EPS = 0.01 * DOT;
 // the assertions known to fail on today's finder (their text), printed as TODO until the fix lands
-const TODO = new Set([]);
+const TODO = new Set(['g: system 1 edges clear the last ink by a dot', 'g: system 2 edges clear the last ink by a dot', 'g: system 2 starts below the stems above it', 'g: system 3 starts below the stems above it']);
 const out = (tag, name, info) => console.log(tag + ' ' + name + (info ? ' — ' + info : ''));
 const chk = (name, pass, info = '', diag = '') => out(pass ? 'PASS' : TODO.has(name) ? 'TODO' : 'FAIL', name, pass ? '' : info + (diag ? '  ' + diag : ''));
 const r1 = v => Math.round(v * 100) / 100;
@@ -74,6 +74,21 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     for (let k = 0; k < 3; k++) { const T = 300 + 60.5 * k; for (let j = 0; j < 5; j++) for (let x = 60; x < 1450 * DOT; x += 100 * DOT) h.line(x + (j % 2) * 7 * DOT, T + j * D, Math.min(x + 70 * DOT, 1450 * DOT), T + j * D, 0.6); for (let q = 0; q < 6; q++) h.note(100 + q * 70, T, q % 5); h.line(1450.5 * DOT, T, 1450.5 * DOT, T + 4 * D, 0.9 * DOT); }
   });
 
+  // (d3) a bowed scan with a narrow tear through all three grand staves
+  const bow = x => 22 * ((x - 300) / 240) ** 2;
+  mk('d3: bowed and torn grand staves', [155, 340, 525].map(top => ({ ink: [59.6, top - 0.3, 540.4, top + 13 * D + 22.3], inn: [] })), [], h => {
+    for (const top of [155, 340, 525]) {
+      for (const staff of [top, top + 9 * D]) {
+        for (let j = 0; j < 5; j++) {
+          const y = staff + j * D;
+          for (let x = 60; x < 540; x += 8) if (x < 292 || x >= 308) h.line(x, y + bow(x), x + 8, y + bow(x + 8));
+        }
+      }
+      for (const x of [60, 200, 400, 540]) h.line(x, top + bow(x), x, top + 13 * D + bow(x), 0.8);
+    }
+    h.line(301, 90, 295, 690, 1.1);
+  });
+
   // (e1) the distance and width rule, text that goes in (all inside the staff's width, within 4 staff spaces, outside the margin bands)
   const e1 = [], eTop = 300;
   mk('e1: tempo, expression, rehearsal mark, measure number, dynamics', [{ ink: [60, 0, 541, 0], inn: e1 }], [], h => {
@@ -93,9 +108,23 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
       h.text('Moderato', 100, T2 - 0.3 - 4.3 * D, 10, 'bottom'), h.text('ah', 548, T2 - 0.3 - D, 10, 'bottom'));
   });
 
+  const plateOut = [], plateIn = [];
+  mk('e3: an isolated plate number below the last system', [280, 610].map((top, k) => ({ ink: [60, top - 0.3, 541, top + 4 * D + 0.3], inn: k ? plateIn : [] })), plateOut, h => {
+    h.staff(60, 541, 280);
+    h.staff(60, 541, 610);
+    for (let k = 0; k < 6; k++) { h.note(100 + k * 70, 280, k); h.note(100 + k * 70, 610, k); }
+    plateIn.push(h.text('mf', 120, 635, 9, 'top'));
+    plateOut.push(h.text('13333. 8.', 281, 650, 9, 'top'));
+    plateOut.push(h.text('5', 525, 653, 5, 'top'));
+  });
+
   // (f) separate solo staves that must stay apart (stems reach into the gap but never past its middle)
   mk('f: four separate solo staves', [0, 1, 2, 3].map(k => ({ ink: [60, 100 + 60.5 * k - 3 * D - 0.3, 541, 100 + 60.5 * k + 4 * D + 0.3], inn: [] })), [], h => {
     for (let k = 0; k < 4; k++) { const T = 100 + 60.5 * k; h.staff(60, 541, T); for (let q = 0; q < 8; q++) { h.note(90 + q * 55, T, q % 5); h.line(90 + q * 55 + 3, T + (1 + q % 5) * D / 2, 90 + q * 55 + 3, T - 3 * D, 0.6); } }
+  });
+  // (g) stems hanging below each staff into the gap, five staff spaces long, three from the next staff: two stems of one system hang past the middle of the gap: a system holds its own stems and never reaches up over the ones above it
+  mk('g: stems hanging into the gap above the next system', [0, 1, 2].map(k => ({ ink: [60, 300 + 66 * k - 0.3, 541, 300 + 66 * k + 9 * D], inn: [], topMin: k ? 300 + 66 * (k - 1) + 9 * D : 0 })), [], h => {
+    for (let k = 0; k < 3; k++) { const T = 300 + 66 * k; h.staff(60, 541, T); for (let q = 0; q < 2; q++) { h.note(300 + q * 120, T, q + 2); h.line(300 + q * 120 - 3, T + (1 + (q + 2) % 5) * D / 2, 300 + q * 120 - 3, T + 9 * D, 0.6); } }
   });
   // the real ink boxes of (e1) and (e2): staff and every text's ink
   const u = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
@@ -117,13 +146,14 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
       const r = sel(q), ink = c.systems[k].ink;
       const ok = r[0] <= ink[0] - DOT + EPS && r[1] <= ink[1] - DOT + EPS && r[2] >= ink[2] + DOT - EPS && r[3] >= ink[3] + DOT - EPS;
       chk(n + ': system ' + (k + 1) + ' edges clear the last ink by a dot', ok, 'selection ' + fmt(r) + ' ink ' + fmt(ink), dg);
+      if (c.systems[k].topMin) chk(n + ': system ' + (k + 1) + ' starts below the stems above it', r[1] >= c.systems[k].topMin - EPS, 'selection starts at ' + r1(r[1]) + ', the stems above end at ' + r1(c.systems[k].topMin), dg);
       const miss = c.systems[k].inn.filter(t => !(r[0] <= t[0] && r[1] <= t[1] && r[2] >= t[2] && r[3] >= t[3]));
       if (c.systems[k].inn.length) chk(n + ': system ' + (k + 1) + ' holds its attached ink and text', !miss.length, miss.length + ' of ' + c.systems[k].inn.length + ' left out: ' + miss.map(fmt).join(' '), dg);
     });
     if (c.out.length) { const hit = c.out.filter(t => s.some(q => { const r = sel(q); return r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]; })); chk(n + ': text that does not belong stays out', !hit.length, hit.length + ' of ' + c.out.length + ' taken in: ' + hit.map(fmt).join(' '), dg); }
   }
 
-  // a scan tilted 0.8 degrees inside a black border (dense enough that the tilt is measured on every few rows): each grand staff is found
+  // A dense scan tilted 0.8 degrees inside a black border: each grand staff is found.
   {
     const T = await PDFDocument.create(), pg = T.addPage([PW, PH]), y = v => PH - v, a = 0.8 * Math.PI / 180, cx = PW / 2, cy = PH / 2, black = rgb(0, 0, 0);
     const rot = (x, v) => [cx + (x - cx) * Math.cos(a) - (v - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (v - cy) * Math.cos(a)];
@@ -135,12 +165,17 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
       for (const S0 of [T0, G2]) { for (let j = 0; j < 5; j++) ln(70, S0 + j * D, 520, S0 + j * D, 0.6); for (let q = 0; q < 14; q++) { const [ex, ev] = rot(90 + q * 30, S0 + (1 + q % 7) * D / 2); pg.drawEllipse({ x: ex, y: y(ev), xScale: 3.2, yScale: 2.4, color: black }); } }
       ln(70.4, T0, 70.4, bot, 0.8); ln(60, T0, 60, bot, 2.5); [190, 310, 430, 520].forEach(x => ln(x, T0, x, bot, 0.7));
     });
+    const [lx, ly] = rot(35, tops[0] + 2 * D);
+    const tf = await T.embedFont(StandardFonts.Helvetica);
+    pg.drawText('Vc.', { x: lx, y: y(ly), font: tf, size: 11, rotate: degrees(-0.8), color: black });
     await open(Buffer.from(await T.save()));
-    const r = await p.evaluate(async () => { const r = await sysDetectPage(0); return { n: r.systems.length, tilt: r.tilt, s: r.systems.map(s => [s.left, s.top, s.right, s.bottom]) }; });
+    const r = await p.evaluate(async () => { S.set.systemLabels = false; const r = await sysDetectPage(0); return { n: r.systems.length, tilt: r.tilt, s: r.systems.map(s => [s.left, s.top, s.right, s.bottom]) }; });
     chk('tilted scan in a black border: 4 grand staves found, the tilt measured', r.n === 4 && Math.abs(Math.abs(r.tilt) - 0.8) < 0.15, JSON.stringify({ n: r.n, tilt: r.tilt }));
     const inkT = tops.map(T0 => { const c = [[60, T0], [520, T0], [60, T0 + 13 * D], [520, T0 + 13 * D]].map(([x, v]) => rot(x, v)); return [Math.min(...c.map(q => q[0])), Math.min(...c.map(q => q[1])), Math.max(...c.map(q => q[0])), Math.max(...c.map(q => q[1]))]; });
     const miss = r.n === 4 ? r.s.map(sel).filter((q, k) => !(q[0] <= inkT[k][0] + 1 && q[1] <= inkT[k][1] + 0.5 && q[2] >= inkT[k][2] - 0.5 && q[3] >= inkT[k][3] - 0.5)) : [];
     chk('tilted scan in a black border: each selection holds its whole tilted system on the page as it is', r.n === 4 && !miss.length, miss.map(fmt).join(' ') + ' ink ' + inkT.map(fmt).join(' '));
+    const left = await p.evaluate(async () => { S.set.systemLabels = true; return (await sysDetectPage(0)).systems[0]?.left; });
+    chk('labels: a name outside the music on a tilted scan is taken whole', left * PW <= lx + 0.5, 'selection starts at ' + r1(left * PW) + ', label at ' + r1(lx));
   }
 
   // Show system labels: names left of each system's staff
@@ -160,6 +195,7 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     const b1 = page([['Violoncello', 55, 10], null, null]);                                                         // 1: names on the first system only
     const b2 = page([null, null, null], (pg, y, f) => { pg.drawText('12', { x: 25, y: y(tops[0] + 2 * D2 + 3), size: 10, font: f, color: rgb(0, 0, 0) }); pg.drawText('see note', { x: 22, y: y(tops[1] + 2 * D2 + 3), size: 9, font: f, color: rgb(0, 0, 0) }); });          // 2: a page number and a margin note beside a system, set apart
     const b3 = []; page([null, null, null], (pg, y, f) => tops.forEach((T, k) => { const s = String(109 + 5 * k), x = X0 - 14; pg.drawText(s, { x, y: y(T - 1.2 * D2), size: 7, font: f, color: rgb(0, 0, 0) }); b3.push(x); }));          // 3: a measure number above each system's top line, hanging left past the bracket
+    page([null, null, null], (pg, y, f) => pg.drawText('261', { x: 53, y: y(tops[0] + 9), size: 30, font: f, color: rgb(0, 0, 0) }));
     await open(Buffer.from(await L.save()));
     await p.evaluate(() => { setPageLayout('system'); });
     const lefts = async () => p.evaluate(async () => { const o = []; for (let i = 0; i < 3; i++) { const r = await sysDetectPage(i); o.push(r.systems.map(s => s.left)); } return o; });
@@ -170,6 +206,8 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     chk('labels: names on the first system only, later systems take the leftmost labeled edge', on[1].length === 3 && on[1].every(l => Math.abs(l - on[1][0]) < 1e-6) && fr(on[1][0]) <= b1[0][0] - DOT + EPS, JSON.stringify(on[1].map(l => r1(fr(l)))));
     const m3 = await p.evaluate(async () => (await sysDetectPage(3)).systems.map(s => s.left));
     chk('labels: a measure number above the top staff that hangs past the bracket is taken whole', m3.length === 3 && m3.every((l, k) => fr(l) <= b3[k] - DOT + EPS), JSON.stringify(m3.map(l => r1(fr(l)))) + ' numbers at ' + JSON.stringify(b3));
+    const large = await p.evaluate(async () => (await sysDetectPage(4)).systems[0]?.left);
+    chk('labels: a large measure number beside the top staff is taken whole', fr(large) < 54, 'selection starts at ' + r1(fr(large)));
     chk('labels: a page number and a margin note set apart are never taken', on[2].length === 3 && on[2].every(l => fr(l) > X0 - 8 - 6 && fr(l) < X0 - 8), JSON.stringify(on[2].map(l => r1(fr(l)))));
     // off: every left edge is the attached-ink edge (the bracket)
     await p.evaluate(() => { document.querySelector('#systemLabels').click(); }); await wait();
