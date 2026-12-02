@@ -22,7 +22,7 @@ const pay = (name, buffer) => ({ name, mimeType: 'audio/wav', buffer });
     await p.setInputFiles('#audioIn', [pay('surround.wav', surround), pay('stereo.wav', stereo)]); await p.waitForFunction(() => S.set.parts.length === 2 && !document.body.classList.contains('busy'), null, { timeout: 30000 });
     await p.waitForTimeout(400);
     const t2 = await p.evaluate(() => document.querySelector('#toast').textContent);
-    ok('with several files, the note names the surround file (' + path + ')', /In surround\.wav:/.test(t2) && /6 channels mixed down to stereo\./.test(t2), t2);
+    ok('with several files, the note names the surround file (' + path + ')', /surround\.wav:/.test(t2) && /6 channels mixed down to stereo\./.test(t2), t2);
     await p.close();
   }
   ok('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));

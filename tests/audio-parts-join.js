@@ -47,10 +47,10 @@ const files = () => [wavFile('Flow 10.wav', { sr: 44100, ch: 1, sec: 1, freq: 33
   const hot = [wavFile('Quiet.wav', { sr: 44100, ch: 1, sec: 0.5, amp: 0.3 }), wavFile('Hot.wav', { sr: 44100, ch: 1, sec: 0.5, amp: 1.3 })];
   for (const [disk, nm] of [[0, 'in memory'], [1, 'on the disk store']]) {
     const w = await open(disk, hot); const t = await w.evaluate(() => document.querySelector('#toast').textContent);
-    ok('a warning names the file it is about, and only that file (' + nm + ')', /In Hot\.wav: Audio clips/.test(t) && !/Quiet/.test(t), t); await w.close();
+    ok('a warning names the file it is about, and only that file (' + nm + ')', /Hot\.wav: Audio clips/.test(t) && !/Quiet/.test(t), t); await w.close();
   }
   const solo = await open(0, [hot[1]]), t1 = await solo.evaluate(() => document.querySelector('#toast').textContent);
-  ok('one file: the warning reads as it always did, with no file named', /Audio clips/.test(t1) && !/In Hot/.test(t1), t1); await solo.close();
+  ok('one file: the warning reads as it always did, with no file named', /Audio clips/.test(t1) && !/Hot\.wav:/.test(t1), t1); await solo.close();
   ok('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   await b.close();
 })().catch(e => { console.log('FAIL ' + (e.stack || e)); process.exit(1); });

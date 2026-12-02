@@ -972,7 +972,7 @@ async function loadAudio(input) {
     const memMB = audio.disk ? 0 : audio.buffer.length * audio.buffer.numberOfChannels * 4 * (many ? 3 : 2) / 1e6, longMsg = !audio.disk && audio.duration > 900 ? ' ' + tx('aud.long', { mb: Math.round(memMB) }) : '';          // the recording and one processed copy of it; very long files need room
     const warn = srcs.map(x => x.warn.map(t => (many ? tx('aud.in', { name: x.name }) + ' ' : '') + t).join(' ')).filter(Boolean).join(' ');
     const movedMsg = adoptAudio(key, audio);
-    toast(tx('aud.loaded') + movedMsg + (warn ? ' ' + warn : '') + longMsg + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : ''));
+    toast(((warn ? '' : tx('aud.loaded')) + movedMsg + (warn ? ' ' + warn : '') + longMsg + (loadSourcesDisk.full ? ' ' + tx('aud.nofit', { name: loadSourcesDisk.full }) : '')).trim());          // a warning says on its own that the audio is open
   } catch (e) {
     if (e === STALE) return;
     console.error(e);
