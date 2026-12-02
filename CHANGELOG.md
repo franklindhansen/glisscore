@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.51
+
+System finding works better on bowed and torn scans, keeps hanging stems with their own system, and leaves a little more room around the music.
+
 ## 1.2.50
 
 System finding now handles tilted scans, faded staff lines, and measure numbers above the staff.
