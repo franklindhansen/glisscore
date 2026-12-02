@@ -969,6 +969,7 @@ async function loadPdf(file) {
     stageDirty = true;
     { const msg = tx('pdf.loaded', { pages: peN(doc.numPages) }); if (sysBusy()) SYS.loadedMsg = msg; else toast(msg); }          // in System it waits for the finding to end
     S.savedTurns = adoptPriorTurns(prior) ? null : prior;
+    sysRenew();
     makeThumbs(token);
   } catch (e) {
     if (token === loadToken && $('#pwDlg').inert) sheetHide($('#pwDlg'));

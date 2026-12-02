@@ -228,6 +228,18 @@ const fmt = r => '[' + r.map(r1).join(',') + ']';
     // saved and restored; a file without the setting keeps the current value
     const sv = await p.evaluate(async () => { const t = buildExport('settings'); const has = /"systemLabels":\s*true/.test(t); S.set.systemLabels = false; const d = JSON.parse(t); delete d.settings.systemLabels; await importSettings(new File([JSON.stringify(d)], 's.txt')); const kept = S.set.systemLabels === false; await importSettings(new File([t], 's.txt')); return { has, kept, back: S.set.systemLabels === true }; });
     chk('labels: the setting is saved and restored, and a file without it keeps the current value', sv.has && sv.kept && sv.back, JSON.stringify(sv));
+    // reopened work: the switch still finds its pages again
+    await p.evaluate(async () => { for (let i = 0; i < S.pdf.slots.length; i++) await sysDetectPage(i); });
+    await p.evaluate(() => { sysFromList(sysListClean(JSON.parse(JSON.stringify(sysToList())), S.pdf.slots.length)); }); await wait();          // what opening saved work does with its systems
+    const before = await p.evaluate(() => ({ on: S.set.systemLabels, left: SYS.byPage.get(0).systems[0].left }));
+    await p.evaluate(() => { document.querySelector('#systemLabels').click(); }); await wait();
+    const after = await p.evaluate(() => ({ on: S.set.systemLabels, left: SYS.byPage.get(0).systems[0].left }));
+    chk('labels: after saved work is opened, the switch still finds its pages again', before.on !== after.on && Math.abs(before.left - after.left) * PW > 5, JSON.stringify({ before, after }));
+    // work saved before the finder noted how it found a page: pages nobody marked are found again, hand-marked ones stay
+    const old = await p.evaluate(() => { const cut = l => l.map(e => { delete e.n; e.s = e.s.slice(0, 1); return e; }); const list = sysToList(), hand = list.find(e => !e.a), want = hand.s.length; sysFromList(sysListClean(cut(JSON.parse(JSON.stringify(list))), S.pdf.slots.length)); sysRenew(); return { hand: hand.p - 1, want }; });
+    await wait();
+    const renewed = await p.evaluate(h => ({ auto: SYS.byPage.get(0).systems.length, hand: SYS.byPage.get(h).systems.length }), old.hand);
+    chk('labels: opened work from an earlier finder is found again, and a hand-marked page stays', renewed.auto === 3 && renewed.hand === 1, JSON.stringify({ old, renewed }));
     void b2; void out2;
   }
 

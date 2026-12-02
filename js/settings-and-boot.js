@@ -105,6 +105,7 @@ async function importSettings(file) {
     else if (S.spreads.length) autoSpace(false);
   }
   normalizeTurns(); ensureCreditsEnd(); onTurnsChanged(); onTrimChanged(); updateButtons(); setChips(); TL.staticDirty = true; stageDirty = true;
+  if (S.pdf) sysRenew();
   let msg = tx(clean && marks ? 'app.imp.both' : marks ? 'app.imp.marks' : 'app.imp.settings');
   if (adopted && adopted.added) msg += ' ' + tx(adopted.added === 1 ? 'app.imp.added.one' : 'app.imp.added.many', { n: adopted.added });
   if (adopted && adopted.dropped) msg += ' ' + tx(adopted.dropped === 1 ? 'app.imp.dropped.one' : 'app.imp.dropped.many', { n: adopted.dropped });

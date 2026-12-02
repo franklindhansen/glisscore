@@ -621,10 +621,10 @@ function sysSync() {
   SYS.rev++; stageDirty = true; if (sysOn() && S.pdf.keep.length) sysKick();
   if (named.length && !HB.quiet) { SYS.noted = true; named.sort((a, b) => a - b); toast(tx(named.length === 1 ? 'sys.redone' : 'sys.redone.many', { page: sysList(named) })); }          // noted: the caller's own toast would only replace this one
 }
-/* Every found page for the project and the settings file: [{p: page in the saved list, t: tilt, s: [[top, bottom, left, right]], f: 1 on Full page, h: systems held aside on Full page, a: 1 when found automatically, g: the picture it was found on}] */
+/* Every found page for the project and the settings file: [{p: page in the saved list, t: tilt, s: [[top, bottom, left, right]], f: 1 on Full page, h: systems held aside on Full page, a: 1 when found automatically, n: Show system labels when it was found (1 or 0), g: the picture it was found on}] */
 const sysToList = () => [...SYS.byPage.keys()].filter(i => S.pdf.slots[i]).sort((a, b) => a - b).map(i => {
   const r = SYS.byPage.get(i), q = v => Math.round(v * 10000) / 10000, box = b => { const o = [q(b.top), q(b.bottom), q(b.left), q(b.right)]; if (b.hx || (b.er && b.er.length)) o.push(b.hx ? 1 : 0); if (b.er && b.er.length) o.push(sysErSave(b.er, q)); return o; }, e = { p: i + 1, t: q(r.tilt || 0), s: r.systems.map(box) };
-  if (r.full) e.f = 1; if (r.held && r.held.length) e.h = r.held.map(box); if (r.heldTurns && r.heldTurns.length) e.ht = r.heldTurns.map(q => [Math.round(q.t * 10000) / 10000, q.ph ? 1 : 0]); if (!SYS.hand.has(i)) e.a = 1; e.g = r.geo || sysGeo(S.pdf.slots[i]);
+  if (r.full) e.f = 1; if (r.held && r.held.length) e.h = r.held.map(box); if (r.heldTurns && r.heldTurns.length) e.ht = r.heldTurns.map(q => [Math.round(q.t * 10000) / 10000, q.ph ? 1 : 0]); if (!SYS.hand.has(i)) e.a = 1; if (typeof r.lab === 'boolean') e.n = r.lab ? 1 : 0; e.g = r.geo || sysGeo(S.pdf.slots[i]);
   return e;
 });
 /* Eraser strokes as saved: one long unbroken stroke is written as several shorter ones (each repeats the last point of the one before, so the line has no gap), so every saved stroke is within what sysErClean accepts. On screen and in History it stays one stroke. */
@@ -654,21 +654,25 @@ function sysListClean(list, n) {
   for (const e of list) {
     if (!e || !Number.isInteger(e.p) || e.p < 1 || e.p > n || !Array.isArray(e.s) || e.s.length > 100) continue;
     const t = Number.isFinite(e.t) ? clamp(e.t, -15, 15) : 0, s = boxes(e.s), o = { p: e.p, t, s };
-    if (e.f === 1 || e.f === true) o.f = true; if (e.a === 1 || e.a === true) o.a = true; const h = boxes(e.h); if (h.length) o.h = h; if (Array.isArray(e.ht) && h.length) { const ht = e.ht.slice(0, 100).filter(q => Array.isArray(q) && Number.isFinite(q[0]) && q[0] >= 0 && q[0] < 1e5).map(q => [q[0], q[1] ? 1 : 0]); if (ht.length) o.ht = ht; } if (typeof e.g === 'string' && e.g.length < 300) o.g = e.g;
+    if (e.f === 1 || e.f === true) o.f = true; if (e.a === 1 || e.a === true) o.a = true; const h = boxes(e.h); if (h.length) o.h = h; if (Array.isArray(e.ht) && h.length) { const ht = e.ht.slice(0, 100).filter(q => Array.isArray(q) && Number.isFinite(q[0]) && q[0] >= 0 && q[0] < 1e5).map(q => [q[0], q[1] ? 1 : 0]); if (ht.length) o.ht = ht; } if (typeof e.g === 'string' && e.g.length < 300) o.g = e.g; if (e.n === 0 || e.n === 1) o.n = e.n;
     out.push(o);
   }
   return out.length ? out : null;
 }
 /* put saved pages in place (the pages must already be in the saved order); a page whose picture is not the one it was found on is found again */
 function sysFromList(list) {
-  sysFresh(); SYS.byPage.clear(); SYS.scan.clear(); SYS.hand.clear();
+  sysFresh(); SYS.byPage.clear(); SYS.scan.clear(); SYS.hand.clear(); SYS.old = [];
   (list || []).forEach(e => {
     const i = e.p - 1, sl = S.pdf.slots[i]; if (!sl || (e.g && e.g !== sysGeo(sl))) return;
     SYS.byPage.set(i, { systems: e.s.slice().sort((a, b) => a.top - b.top), tilt: e.t, staves: 0, geo: sysGeo(sl), auto: [], full: !!e.f || !e.s.length, held: (e.h || []).slice().sort((a, b) => a.top - b.top), heldTurns: (e.ht || []).map(q => ({ t: q[0], ph: !!q[1] })) });
+    if (e.n !== undefined) SYS.byPage.get(i).lab = !!e.n;          // what Show system labels was when it was found, so the switch still finds the page again
     if (e.a) delete SYS.byPage.get(i).auto; else SYS.hand.add(i);
+    if (e.a && e.n === undefined) SYS.old.push(SYS.byPage.get(i));          // saved before the finder noted how it found a page
   });
   SYS.rev++; stageDirty = true; if (sysOn()) sysKick();
 }
+/* Once opened work is all in place (its turns too): pages nobody marked, saved by an earlier finder, are found again */
+function sysRenew() { const old = SYS.old || []; SYS.old = []; if (!old.length) return; old.forEach(r => { r.lab = null; }); sysFresh(); }
 /* the pages were rebuilt (an edit, a new score): what was found no longer lines up */
 function sysFresh() { const g = S.pdf ? S.pdf.gen || 0 : -1; if (SYS.gen !== g) { SYS.stop(); SYS.byPage.clear(); SYS.scan.clear(); SYS.hand.clear(); SYS.rev++; SYS.gen = g; } sysSync(); }
 /* why a page's staves joined or split, and what stopped each system's reach: a fresh measuring on this thread with the diagnostic on (nothing is kept; only checks use it) */
