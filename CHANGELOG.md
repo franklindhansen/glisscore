@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.52
+
+Show system labels works again on reopened work, older saved work finds its systems again, and audio messages are shorter.
+
 ## 1.2.51
 
 System finding works better on bowed and torn scans, keeps hanging stems with their own system, and leaves a little more room around the music.
