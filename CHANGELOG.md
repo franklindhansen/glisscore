@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.54
+
+Add more audio files from the timeline, get asked before several parts are replaced, and see each part numbered once.
+
 ## 1.2.53
 
 The divider beside the speed gauge shows again.
