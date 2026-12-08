@@ -31,7 +31,7 @@ const watch = `(root, steps) => new Promise(async res => {
     const p = await b.newPage({ viewport: { width: w, height: h } }); p.setDefaultTimeout(60000); p.on('pageerror', e => errs.push(e.message));
     await p.goto('http://localhost:' + (process.env.PORT || 8123) + '/index.html'); await p.setInputFiles('#pdfIn', 'tests/fixtures/score.pdf'); await p.waitForTimeout(2000);
     await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(1500);
-    const bad = await p.evaluate(`(${watch})('#pdfDlg', ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm', 'pages'].map(t => () => peTool(t)))`);
+    const bad = await p.evaluate(`(${watch})('#pdfDlg', ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm', 'pages'].map(t => () => peTool(t)))`);
     ok('PDF Editor at ' + w + 'x' + h + ': switching tools never shows a scroll bar that is not needed', !bad.length, bad.join(', '));
     await p.close();
   }

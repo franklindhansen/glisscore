@@ -572,11 +572,12 @@ async function pdfCleanCanvas(cv, bg, sp, rect) {
   const id = ctx.getImageData(x, y, w, h), r = await PdfClean.run({ buf: id.data.buffer, w, h, bg, sp, u }, [id.data.buffer]);
   if (r && !r.err) ctx.putImageData(new ImageData(new Uint8ClampedArray(r.buf), w, h), x, y);
 }
-/* the one place a page's edits become render options: every thumbnail, large view and export asks here. `not` leaves out one edit ('crop', 'skew' for the leveling, 'clean') for a tool's own before side or frame */
+/* the one place a page's edits become render options: every thumbnail, large view and export asks here. `not` leaves out one edit (or an array of edits, e.g. 'crop', 'skew', ['clean', 'er']) for a tool's own before side or frame */
 function slotGeo(sl, not) {
-  const g = { crop: not === 'crop' ? null : sl.crop || null, dim: not !== 'dim' && dimKey(sl) ? sl.dim : null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, er: erKey(sl) ? sl.er : null };
-  if (not !== 'skew') { g.skew = sl.skew || 0; g.vskew = sl.vskew || 0; g.warp = sl.warp || 0; }
-  if (not !== 'clean') { g.bg = sl.bg || 0; g.sp = sl.sp || 0; }
+  const no = k => Array.isArray(not) ? not.includes(k) : not === k;
+  const g = { crop: no('crop') ? null : sl.crop || null, dim: !no('dim') && dimKey(sl) ? sl.dim : null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, er: !no('er') && erKey(sl) ? sl.er : null };
+  if (!no('skew')) { g.skew = sl.skew || 0; g.vskew = sl.vskew || 0; g.warp = sl.warp || 0; }
+  if (!no('clean')) { g.bg = sl.bg || 0; g.sp = sl.sp || 0; }
   return g.crop || g.dim || g.skew || g.vskew || g.warp || g.bg || g.sp || g.er ? g : null;
 }
 /* where a Dim box lands on the drawn page: the box is in the file's own page, so it is cut to the crop and turned with the page (rot, clockwise) before it is laid on the page rectangle */

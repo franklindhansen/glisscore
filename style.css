@@ -552,7 +552,7 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 /* ==================== 10. FULL-SCREEN MODE ==================== */
 /* ----- Full-screen button ----- */
 .stage-strip,.sys-zoom,.sys-bar,.sys-nav{position:absolute;right:var(--fsm);bottom:var(--fsm);z-index:6;display:flex;align-items:center;gap:var(--gap-sub);height:var(--fs);padding:var(--gap-snug);box-sizing:border-box;border-radius:var(--r-card);background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-shadow),inset 0 0 0 1px var(--glass-edge),0 0 0 .5px var(--glass-ring)}
-.stage-strip[hidden],.sys-zoom[hidden],.sys-bar[hidden],.sys-nav[hidden],.stage-strip button[hidden],.stage-strip .stage-div[hidden]{display:none}
+.stage-strip[hidden],.sys-zoom[hidden],.sys-bar[hidden],.sys-nav[hidden],.pe-glass button[hidden],.pe-glass .stage-div[hidden],.stage-strip button[hidden],.stage-strip .stage-div[hidden]{display:none}
 .stage-strip button,.sys-zoom button,.sys-bar button,.sys-nav button{display:grid;place-items:center;width:var(--w-glass);height:100%;padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--ink);cursor:pointer;transition:background-color var(--ae-quick) var(--ease-color),color var(--ae-quick) var(--ease-color),transform .14s var(--ease-out)}
 .stage-strip button:not(:disabled):active,.sys-zoom button:not(:disabled):active,.sys-bar button:not(:disabled):active,.sys-nav button:not(:disabled):active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){.stage-strip button:not(:disabled):active,.sys-zoom button:not(:disabled):active{transform:none}}
@@ -560,7 +560,7 @@ body.dragging .dropveil{opacity:1;visibility:visible;transition:opacity var(--ae
 .stage-strip button:not(:disabled):hover,.sys-zoom button:not(:disabled):hover,.sys-bar button:not(:disabled):hover,.sys-nav button:not(:disabled):hover,.stage-strip button:not(:disabled):focus-visible,.sys-zoom button:not(:disabled):focus-visible,.sys-bar button:not(:disabled):focus-visible,.sys-nav button:not(:disabled):focus-visible{background:var(--accent-soft);color:var(--accent)}
 .stage-strip button:disabled,.sys-zoom button:disabled,.sys-bar button:disabled,.sys-nav button:disabled{color:var(--muted);opacity:var(--inactive);cursor:default}
 .stage-strip svg,.sys-zoom svg,.sys-bar svg,.sys-nav svg{width:var(--icon-s);height:var(--icon-s)}
-.sys-bar button[aria-pressed=true],.stage-strip button[aria-pressed=true],.sys-nav button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.sys-bar button[aria-pressed=true],.stage-strip button[aria-pressed=true],.sys-nav button[aria-pressed=true],.pe-glass button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 .stage-wrap.sys-stack .sys-bar svg{transform:rotate(90deg)}
 /* the preset strip: one vertical glass strip at the top right (the current preset, a divider, Detect this page again); hovering or tapping the preset icon unfolds the four presets sideways from it */
 /* Playback speed: the gauge sits in the strip and shows its value once the speed is not 1×; the four choices are a glass column above it (a sibling of the strip, so its blur sees the picture, not the strip), opened by hover or tap like View's */
@@ -2156,7 +2156,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-pgzoom input{width:calc(var(--h-s) * 3.4);margin-inline:var(--gap-label)}          /* the page size: the slider between its minus and plus on one floating strip, as the crop preview's zoom floats */
 .pe-win.one .pe-pgzoom{display:none}
 .pe-glass button{display:grid;place-items:center;width:var(--w-glass);height:var(--h-glass);padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--ink);cursor:pointer;transition:background-color var(--ae-quick) var(--ease-color),color var(--ae-quick) var(--ease-color),transform .14s var(--ease-out)}
-.pe-glass button svg{width:14px;height:14px}
+.pe-glass button svg{width:var(--icon-s);height:var(--icon-s)}
 .pe-glass button:not(:disabled):hover{background:var(--accent-soft);color:var(--accent)}
 .pe-glass button:not(:disabled):active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){.pe-glass button:not(:disabled):active{transform:none}}
@@ -2294,7 +2294,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 @container pedlg (max-width:288px){.pe-bar{padding-right:var(--gap-label)}.pe-bar .pe-pages{width:calc(var(--h-s) * 2.6);margin:0 0 0 var(--gap-label);padding:0 var(--gap-head)}.pe-bar .btn.small{padding-left:var(--gap-head);padding-right:var(--gap-head)}.pe-bar .btn-group .vsep{margin:0 var(--gap-sub)}}
 
 .pe-lvl{position:absolute;left:var(--gap-tight);bottom:var(--gap-tight);max-width:calc(100% - 12px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--gap-sub) var(--tab-py);border-radius:999px;background:var(--accent);color:var(--on-dark);font-size:var(--scale-fs);font-weight:600;--lh:1.4;box-shadow:var(--chip-shadow);opacity:0;transform:translateY(4px) scale(.9);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press);pointer-events:none}
-.pe-win[data-mode="dim"] .page-card.lvl .pe-lvl,.pe-win[data-mode="erase"] .page-card.lvl .pe-lvl,.pe-win[data-mode="skew"] .page-card.lvl .pe-lvl,.pe-win[data-mode="clean"] .page-card.lvl .pe-lvl,.pe-win[data-mode="crop"] .page-card.shared:not(.off) .pe-lvl{opacity:1;transform:none}
+.pe-win[data-mode="dim"] .page-card.lvl .pe-lvl,.pe-win[data-mode="skew"] .page-card.lvl .pe-lvl,.pe-win[data-mode="clean"] .page-card.lvl .pe-lvl,.pe-win[data-mode="crop"] .page-card.shared:not(.off) .pe-lvl{opacity:1;transform:none}
 .pe-win[data-mode="crop"] .page-card.cropped .pe-lvl{opacity:1;transform:none}
 
 /* Noise reduction: the wait pill sits in the middle of the graph, as System finding does; its bar is filled by the tween, not by a transition */
@@ -2496,7 +2496,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe .page-card .pe-dim-layer{inset:50% 0 auto;aspect-ratio:var(--pg-ar);transform:translateY(-50%)}          /* on a card the layer is the picture's own box, centered as the picture is, so a turned page's boxes sit on it */
 .pe-dim-layer[hidden]{display:none}
 .pe-win:not([data-mode="dim"]) .pe-dim-layer{display:none}
-.pe-win[data-mode="dim"] #peCropBox,.pe-win[data-mode="erase"] #peCropBox{display:none}
+.pe-win[data-mode="dim"] #peCropBox{display:none}
 /* Erase: the brush layer over the large view's page. The ring and the × are the System eraser's own (.erase-ring, .erase-x), over the stage so the zoom never scales them */
 .pe-er-layer{position:absolute;inset:0;width:100%;height:100%;z-index:2;touch-action:none;cursor:none}
 .pe-er-layer.pan{cursor:grab}

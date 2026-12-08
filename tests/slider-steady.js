@@ -39,7 +39,7 @@ const sweep = async (p, scope) => p.evaluate(async scope => {
   await inState('EQ (Dynamic band)', 'eq', () => p.evaluate(() => { foldSet('#aeBandDynFold', true); }), ['aeBandThr', 'aeBandRange']);
   await inState('EQ Match (reference loaded)', 'eq', async () => { await p.click('#aeMatchBtn'); await p.waitForTimeout(600); await p.setInputFiles('#aeRefIn', FIX + '/loud.mp3'); await p.waitForFunction(() => AE.match && AE.match.ref); }, ['aeMatchAmt']);
   await p.evaluate(() => closeAudioEditor()); await p.waitForTimeout(500); await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(1500);
-  for (const t of ['pages', 'clean', 'erase', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(700); const r = await sweep(p, '#pdfDlg'); total += r.length; for (const s of r) ok('PDF Editor ' + t + ': ' + s.id + ' holds still', !s.moved, s.seen); }
+  for (const t of ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']) { await p.evaluate(t => peTool(t), t); await p.waitForTimeout(700); const r = await sweep(p, '#pdfDlg'); total += r.length; for (const s of r) ok('PDF Editor ' + t + ': ' + s.id + ' holds still', !s.moved, s.seen); }
   ok('the sweep reached the sliders (an empty sweep proves nothing)', total >= 14, total + ' sliders measured');
   ok('no page errors', !errs.length, errs.join('; ')); await b.close();
 })();

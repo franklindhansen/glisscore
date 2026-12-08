@@ -1,4 +1,4 @@
-// The layout lines of the PDF Editor's tools that stand on the shared card, heading bar, and tool grid (all nine): the same rules as the Audio Editor's tool windows (tests/lib/layout-lines.js),
+// The layout lines of the PDF Editor's tools that stand on the shared card, heading bar, and tool grid (all eight): the same rules as the Audio Editor's tool windows (tests/lib/layout-lines.js),
 // read from the page at every size and in every state that changes one of the tool's cards. A tool is added to TOOLS when it moves onto the shared blocks.
 // Failures that are not fixed yet are kept in tests/pdf-editor-layout-expected.txt, one line each, "tool state size rule element  # what was measured". The list may only shrink.
 // Run with the app served on port 8123:  NODE_PATH=$HOME/keyframes-tests/node_modules node tests/pdf-editor-grid-lines.js   (through tests/run-all.sh)
@@ -9,7 +9,7 @@ const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' +
 const EXPECTED = path.join(__dirname, 'pdf-editor-layout-expected.txt');
 const SEL = { pane: '.pe-tv:not([hidden])', card: '.ae-card', head: '.pe-phead', body: '.pe-top', line: '.pe-tv:not([hidden]) .pe-phead, .pe-tv:not([hidden]) .pe-cards'  /* the line is the head's; with the head gone (nothing to say, in the narrow layout), the first row's, or the cards' own box */ };
 const SIZES = [[1440, 900], [1040, 760], [900, 760], [761, 800], [700, 800], [600, 800], [521, 800], [390, 800], [360, 800]];
-const TOOLS = { pages: [['insert', null]], clean: [['choices', null]], erase: [['plain', null]], skew: [['lone', null]], crop: [['auto', null], ['manual', () => { const r = document.querySelector('input[name=peCropMode][value=hand]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }]], dim: [['plain', null]], split: [['lone', null]], resize: [['sizes', null], ['custom', () => document.querySelector('#peRzGrid .rz-opt[data-k=custom]').click()]], wm: [['cards', null], ['custom', () => document.querySelector('input[name=peWmAngle][value=custom]').click()]] };
+const TOOLS = { pages: [['insert', null]], clean: [['choices', null]], skew: [['lone', null]], crop: [['auto', null], ['manual', () => { const r = document.querySelector('input[name=peCropMode][value=hand]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }]], dim: [['plain', null]], split: [['lone', null]], resize: [['sizes', null], ['custom', () => document.querySelector('#peRzGrid .rz-opt[data-k=custom]').click()]], wm: [['cards', null], ['custom', () => document.querySelector('input[name=peWmAngle][value=custom]').click()]] };
 const data = f => { try { return fs.readFileSync(f, 'utf8').split('\n'); } catch (e) { return []; } };
 const rows = f => data(f).map((l, i) => [l.replace(/\s+#.*$/, '').trim(), i + 1]).filter(([t]) => t && t[0] !== '#');
 (async () => {
