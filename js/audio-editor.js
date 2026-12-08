@@ -298,8 +298,8 @@ function aeNrNote(text) {
 }
 /* a hint drawn on the picture (the dark pill, as the wait pill): says what a drag will do, centered on x and y */
 function aeHint(c, W, Hc, txt) {          // a pill on the picture's center, the same place the stop note sits (aeCy), for the waveform and the spectrogram alike
-  const x = W / 2, y = aeCy(Hc); c.save(); c.font = aeFont('small', '600'); const w = c.measureText(txt).width + 26;
-  roundRect(c, x - w / 2, y - 12, w, 24, 12); c.fillStyle = TL.C.pill; c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x, y + 0.5); c.restore();
+  const x = W / 2, y = aeCy(Hc); c.save(); c.font = aeFont('small', '600'); const hh = cvNum('--ae-hint-h'), w = c.measureText(txt).width + 2 * cvNum('--ctl-px');
+  roundRect(c, x - w / 2, y - hh / 2, w, hh, hh / 2); c.fillStyle = TL.C.pill; c.fill(); c.fillStyle = TL.C.pillInk; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x, y + 0.5); c.restore();
 }
 function aeNote(text, mark) {
   const el = $('#aeStopNote'); if (!el) return; el.textContent = text; aeNotePlace(); el.hidden = false; requestAnimationFrame(() => el.classList.add('show'));
@@ -484,21 +484,21 @@ function specDraw(c, top, bot) {
   if (t1 <= t0) return; const cs = S0.cs, ta = Math.max(t0, S0.t0), tb = Math.min(t1, S0.t0 + S0.cols * cs), sx = clamp((ta - S0.t0) / cs, 0, S0.cols), sx1 = clamp((tb - S0.t0) / cs, 0, S0.cols); if (sx1 - sx < 0.01) return;          // the picture covers a stretch of its own (all of it for a recording in memory)
   c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
   c.drawImage(S0.cv, sx, 0, sx1 - sx, SPEC_H, aeX(ta), top, aeX(tb) - aeX(ta), bot - top); c.restore();
-  if (S0.done < S0.cols) { const fx = aeX(S0.t0 + S0.done * cs); c.fillStyle = 'rgba(8,10,24,.55)'; c.fillRect(fx, top, Math.max(0, x1 - fx), bot - top); }          // not analysed yet
+  if (S0.done < S0.cols) { const fx = aeX(S0.t0 + S0.done * cs); c.fillStyle = TL.C.specWait; c.fillRect(fx, top, Math.max(0, x1 - fx), bot - top); }          // not analysed yet
 }
 const specY = (f, top, bot) => bot - specFrac(f, AE.spec ? AE.spec.fmax : 20000) * (bot - top);
 function specAxis(c, top, bot) {
   const S0 = AE.spec; if (!S0) return;
   c.save(); c.font = aeFont('axis'); c.textBaseline = 'middle'; c.textAlign = 'left';
-  [[100, '100'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']].forEach(([f, t]) => { if (f > S0.fmax) return; const y = Math.round(specY(f, top, bot)) + 0.5; c.globalAlpha = 0.16; c.fillStyle = '#fff'; c.fillRect(AE_PAD, y, aeW() - 2 * AE_PAD, 1); c.globalAlpha = 0.78; c.fillStyle = '#fff'; c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 3; c.fillText(t, AE_PAD + 14, y - 0.5); });
+  [[100, '100'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']].forEach(([f, t]) => { if (f > S0.fmax) return; const y = Math.round(specY(f, top, bot)) + 0.5; c.globalAlpha = 0.16; c.fillStyle = TL.C.onDark; c.fillRect(AE_PAD, y, aeW() - 2 * AE_PAD, 1); c.globalAlpha = 0.78; c.fillStyle = TL.C.onDark; c.shadowColor = TL.C.specShadow; c.shadowBlur = 3; c.fillText(t, AE_PAD + 14, y - 0.5); });
   c.restore();
 }
 function specHover(c, top, bot) {
   const m = AE.mxy, S0 = AE.spec; if (!m || !S0 || AE.drag || AE.nsDrag) return; const t = aeT(m.x); if (t < 0 || t > S.audio.duration || m.y < top || m.y > bot) return;
   const ra = specRaw(SPEC_FMIN), rb = specRaw(S0.fmax), f = specRawInv(ra + (bot - m.y) / (bot - top) * (rb - ra)), col = clamp(Math.floor((t - S0.t0) / S0.cs), 0, S0.cols - 1), inside = t >= S0.t0 && t <= S0.t0 + S0.cols * S0.cs, band = clamp(Math.round(Math.log(f / SPEC_FMIN) / Math.log(S0.fmax / SPEC_FMIN) * SPEC_B - 0.5), 0, SPEC_B - 1);
   const db = inside && col < S0.done ? S0.db[col * SPEC_B + band] : null, txt = fmt(t, 1) + '   ' + (f >= 1000 ? (f / 1000).toFixed(2) + 'kHz' : Math.round(f) + 'Hz') + (db != null ? '   ' + Math.round(db) + 'dB' : '');
-  c.save(); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(m.x + 0.5, top); c.lineTo(m.x + 0.5, bot); c.moveTo(AE_PAD, m.y + 0.5); c.lineTo(aeW() - AE_PAD, m.y + 0.5); c.stroke(); c.setLineDash([]);
-  c.font = aeFont('note', '600'); const w = c.measureText(txt).width + 16, bx = clamp(m.x + 12, 4, aeW() - w - 4), by = clamp(m.y - 30, top + 4, bot - 24); roundRect(c, bx, by, w, 20, 8); c.fillStyle = 'rgba(14,17,40,.88)'; c.fill(); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(txt, bx + 8, by + 10.5); c.restore();
+  c.save(); c.strokeStyle = TL.C.specHair; c.lineWidth = 1; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(m.x + 0.5, top); c.lineTo(m.x + 0.5, bot); c.moveTo(AE_PAD, m.y + 0.5); c.lineTo(aeW() - AE_PAD, m.y + 0.5); c.stroke(); c.setLineDash([]);
+  c.font = aeFont('note', '600'); const w = c.measureText(txt).width + 16, bx = clamp(m.x + 12, 4, aeW() - w - 4), by = clamp(m.y - 30, top + 4, bot - 24); roundRect(c, bx, by, w, 20, 8); c.fillStyle = TL.C.specTipBg; c.fill(); c.fillStyle = TL.C.pillInk; c.textBaseline = 'middle'; c.fillText(txt, bx + 8, by + 10.5); c.restore();
 }
 /* ---------------- Spectra: rectangles on the picture ----------------
    Drag over a blip, a hum, or a squeak. Each rectangle is healed (bridged from the sound around it) or turned down. They are listed beside the picture, and each can be picked, changed or removed. */
@@ -555,10 +555,10 @@ function spBind() {
 function spOverlay(c, W, H) {
   const ed = AE.d.fx.spec.edits, tool = AE.tool === 'spec', L = S.audio.duration; c.save(); c.beginPath(); c.rect(AE_PAD, 10, W - 2 * AE_PAD, H - 20); c.clip();
   const box = (r, mode, state) => {
-    const w = Math.max(2, r.x1 - r.x0), h = Math.max(2, r.y1 - r.y0); roundRect(c, r.x0, r.y0, w, h, 4);
-    c.fillStyle = mode === 'cut' ? 'rgba(251,146,60,' + (state ? .3 : .16) + ')' : 'rgba(52,211,153,' + (state ? .3 : .15) + ')'; c.fill();
-    c.lineWidth = state === 2 ? 2 : 1.2; c.strokeStyle = state ? '#fff' : 'rgba(255,255,255,.78)'; c.setLineDash(state === 2 ? [] : [4, 3]); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 3; c.stroke(); c.setLineDash([]); c.shadowBlur = 0;
-    if (state === 2) { c.fillStyle = '#fff'; [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 3.5, 0, 6.2832); c.fill(); }); }
+    const w = Math.max(2, r.x1 - r.x0), h = Math.max(2, r.y1 - r.y0); roundRect(c, r.x0, r.y0, w, h, cvNum('--r-paper'));
+    c.fillStyle = withAlpha(mode === 'cut' ? TL.C.cut : TL.C.heal, state ? .3 : mode === 'cut' ? .16 : .15); c.fill();
+    c.lineWidth = state === 2 ? 2 : 1.2; c.strokeStyle = state ? TL.C.onDark : TL.C.specBoxEdge; c.setLineDash(state === 2 ? [] : [4, 3]); c.shadowColor = TL.C.specBoxShadow; c.shadowBlur = 3; c.stroke(); c.setLineDash([]); c.shadowBlur = 0;
+    if (state === 2) { c.fillStyle = TL.C.onDark; [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 3.5, 0, 6.2832); c.fill(); }); }
   };
   ed.forEach((e, i) => { const r = spRect(e, H); if (r.x1 < AE_PAD - 4 || r.x0 > W) return; box(r, e.mode, i === SP.sel ? 2 : i === SP.hover || (AE.spHov === i) ? 1 : 0); });
   const dr = SP.drag; if (dr && dr.moved && SP.arm) {
@@ -588,16 +588,17 @@ function aeRuler(c, W, C, lo, hi, grid, Hc) {
   c.restore();
 }
 function aePaper(c, W, H, Hc, C, lo, hi, cy, half, plain) {
-  roundRect(c, 0.5, 0.5, W - 1, H - 1, 12); c.fillStyle = C.panel2; c.fill();
-  c.save(); roundRect(c, 0.5, 0.5, W - 1, H - 1, 12); c.clip();
-  let g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(120,130,170,0)'); g.addColorStop(1, 'rgba(120,130,170,.10)'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const rad = cvNum('--r-card');
+  roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.fillStyle = C.panel2; c.fill();
+  c.save(); roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.clip();
+  let g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, withAlpha(C.aePaperShade, 0)); g.addColorStop(1, C.aePaperShade); c.fillStyle = g; c.fillRect(0, 0, W, H);
   const x0 = AE_PAD, x1 = W - AE_PAD;
   aeRuler(c, W, C, lo, hi, !plain, Hc);
-  if (plain) { c.restore(); c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, 12); c.stroke(); return; }
+  if (plain) { c.restore(); c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.stroke(); return; }
   c.globalAlpha = 1; c.strokeStyle = C.line; c.lineWidth = 1; c.setLineDash([2, 4]); c.globalAlpha = 0.55;
   c.setLineDash([]);
   c.globalAlpha = 0.8; c.strokeStyle = C.accent; c.lineWidth = 1.4; c.lineCap = 'round'; c.setLineDash([0.1, 6]); c.beginPath(); c.moveTo(x0, cy); c.lineTo(x1, cy); c.stroke(); c.setLineDash([]);
-  c.restore(); c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, 12); c.stroke();
+  c.restore(); c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.stroke();
 }
 /* the heights the wave is drawn from. With the limiter on, each 10ms is brought down by what the limiter takes off there (read from the limiter's own output when the loudness was measured), so the picture is the sound that comes out */
 function aeShownPeaks(d) {
@@ -649,7 +650,7 @@ function aePaintBase(c, o) {
       if (amp > 1) { c.fillStyle = TL.C.bad; c.fillRect(x, cy - half, 1, 3); c.fillRect(x, cy + half - 3, 1, 3); c.fillStyle = base; }
     }
   };
-  const wg = c.createLinearGradient(0, cy - half, 0, cy + half); wg.addColorStop(0, 'rgba(255,255,255,0)'); wg.addColorStop(0.5, 'rgba(255,255,255,.42)'); wg.addColorStop(1, 'rgba(255,255,255,0)');          // a lighter core, so the wave reads as a rounded form
+  const wg = c.createLinearGradient(0, cy - half, 0, cy + half); wg.addColorStop(0, withAlpha(C.onDark, 0)); wg.addColorStop(0.5, C.aeWaveHi); wg.addColorStop(1, withAlpha(C.onDark, 0));          // a lighter core, so the wave reads as a rounded form
   if (changed) { c.save(); c.fillStyle = C.ink; c.globalAlpha = 0.45; bars(cols0, 1, true); c.restore(); }
   c.save(); c.translate(0, 2.5); c.fillStyle = C.ink; c.globalAlpha = 0.09; bars(cols, G, false); c.restore();               // a soft shadow underneath
   c.fillStyle = C.wave; c.globalAlpha = 1; bars(cols, G, false);
@@ -665,7 +666,7 @@ function specVeil(c, W, Hc, hadPicture) {
   if (L) {
     if (hadPicture) { c.fillStyle = C.panel2; c.globalAlpha = 0.6; c.fillRect(0, top, W, Hc - top); c.globalAlpha = 1; }
     c.font = aeFont('small', '600'); const txt = (hadPicture ? 'Repainting the spectrum' : 'Painting the spectrum') + (L.f > 0.02 ? ' ' + Math.round(L.f * 100) + '%' : ''), tw = Math.ceil(c.measureText((hadPicture ? 'Repainting the spectrum' : 'Painting the spectrum') + ' 100%').width), w = tw + 46, h = 34, x = W / 2 - w / 2, y = top + (Hc - top) / 2 - h / 2;
-    c.save(); c.shadowColor = 'rgba(20,24,60,.16)'; c.shadowBlur = 14; c.shadowOffsetY = 3; roundRect(c, x, y, w, h, 17); c.fillStyle = C.bg; c.fill(); c.restore();
+    c.save(); c.shadowColor = C.aeVeilShadow; c.shadowBlur = 14; c.shadowOffsetY = 3; roundRect(c, x, y, w, h, 17); c.fillStyle = C.bg; c.fill(); c.restore();
     roundRect(c, x, y, w, h, 17); c.strokeStyle = C.line; c.lineWidth = 1; c.stroke();
     const a0 = reducedMotion() ? 0 : now / 260, cx = x + 20, cy = y + h / 2;
     c.lineWidth = 2; c.lineCap = 'round'; c.strokeStyle = C.line; c.beginPath(); c.arc(cx, cy, 6.5, 0, Math.PI * 2); c.stroke();
@@ -710,7 +711,7 @@ function aeDraw() {
   if (specOn) { c.save(); c.globalAlpha = e; spOverlay(c, W, Hc); specHover(c, AE_RULER + 2, Hc - 8); c.restore(); }
   if (showSpec && (AE.specLoad || AE.specRev)) { c.save(); c.globalAlpha = AE.view === 'spec' ? 1 : e; specVeil(c, W, Hc, specOn); c.restore(); }
   // the parts that will not be used
-  const xs = aeX(dvs), xe = aeX(end); c.fillStyle = 'rgba(8,10,20,.34)';
+  const xs = aeX(dvs), xe = aeX(end); c.fillStyle = C.aeTrimShade;
   if (xs > x0) c.fillRect(0, 0, xs, Hc); if (xe < x1) c.fillRect(xe, 0, W - xe, Hc);
   aeSeams(c, Hc, C);
 
@@ -725,16 +726,16 @@ function aeDraw() {
     [-1, 1].forEach(sg => { if (!wave && sg > 0) return; c.beginPath(); let down = false; for (let i = 1; i < up.length; i++) { const v = up[i], pv = up[i - 1]; if (v < 0.999 || pv < 0.999) { const y = wave ? cy + sg * half * v : AE_RULER + 4 + (1 - v) * (Hc - AE_RULER - 14), py = wave ? cy + sg * half * pv : AE_RULER + 4 + (1 - pv) * (Hc - AE_RULER - 14); if (!down) { c.moveTo(xa + i - 1, py); down = true; } c.lineTo(xa + i, y); } else down = false; } c.stroke(); });
     c.globalAlpha = 1; };
     if (showWave) pass(true, 1 - e); if (showSpec) pass(false, e); } }
-  { const nsA = hsGet('ae-ns', AE.nsel && AE.tool === 'noise' ? 1 : 0); if (AE.nsel) AE.nsShow = AE.nsel; if (nsA > 0.01 && AE.nsShow) { const x1 = aeX(AE.nsShow.a), x2 = aeX(AE.nsShow.b); c.save(); c.globalAlpha = nsA; c.fillStyle = 'rgba(217,119,6,.2)'; c.fillRect(x1, 0, Math.max(1, x2 - x1), H); c.fillStyle = C.turn; c.fillRect(x1, 0, 2, H); c.fillRect(x2 - 2, 0, 2, H); c.restore(); } }
+  { const nsA = hsGet('ae-ns', AE.nsel && AE.tool === 'noise' ? 1 : 0); if (AE.nsel) AE.nsShow = AE.nsel; if (nsA > 0.01 && AE.nsShow) { const x1 = aeX(AE.nsShow.a), x2 = aeX(AE.nsShow.b); c.save(); c.globalAlpha = nsA; c.fillStyle = withAlpha(C.turn, cvNum('--ae-noise-fill-a')); c.fillRect(x1, 0, Math.max(1, x2 - x1), H); c.fillStyle = C.turn; c.fillRect(x1, 0, 2, H); c.fillRect(x2 - 2, 0, 2, H); c.restore(); } }
   c.restore();
   if (AE.nsArm && !AE.nsel && !AE.nsDrag) aeHint(c, W, Hc, 'Drag over a stretch of noise.');          // gone once a stretch is picked
   { const za = hsGet('ae-zb', AE.zoom ? 1 : 0); if (za > 0.01) { const [flo, fhi] = aeFull(), fx = t => x0 + (t - flo) / (fhi - flo) * (x1 - x0), tx0 = fx(AE.rlo), tx1 = fx(AE.rhi); c.save(); c.globalAlpha = za; roundRect(c, x0, Hc - 6, x1 - x0, 3, 1.5); c.fillStyle = C.line; c.fill(); roundRect(c, tx0, Hc - 6, Math.max(8, tx1 - tx0), 3, 1.5); c.fillStyle = C.accent; c.globalAlpha = 0.55 * za; c.fill(); c.restore(); } }
   if (AE.stopMark) { const px = Math.round(aeX(AE.stopMark.t)); c.save(); c.strokeStyle = C.accent; c.globalAlpha = 0.7; c.lineWidth = 1.5; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(px, AE_RULER); c.lineTo(px, Hc - 1); c.stroke(); c.restore(); }          // where the page turn holds the handle
   // the start and end: a thin line down the picture, with a grip tab in the ruler (the same design as the video timeline)
   [['start', xs, 1], ['end', xe, -1]].forEach(([w, x, dir]) => {
-    const grabbed = AE.drag && AE.drag.which === w, sc = hsGet('ae-' + w, grabbed ? 1.12 : AE.hover === w ? 1.05 : 1), px = Math.round(x), tw = 8 * sc, th = 14 * sc;
+    const grabbed = AE.drag && AE.drag.which === w, sc = hsGet('ae-' + w, grabbed ? 1.12 : AE.hover === w ? 1.05 : 1), px = Math.round(x), tw = TL_GRIP.w * sc, th = TL_GRIP.h * sc;
     c.save(); c.fillStyle = C.accent; c.fillRect(px - 1, 0, 2, Hc - 1);
-    if (grabbed || AE.hover === w) { c.shadowColor = 'rgba(63,85,230,.45)'; c.shadowBlur = 8 * sc; }
+    if (grabbed || AE.hover === w) { c.shadowColor = withAlpha(C.accent, cvNum('--ae-grip-glow-a')); c.shadowBlur = 8 * sc; }
     roundRect(c, dir > 0 ? px + 2 : px - 2 - tw, (AE_RULER - th) / 2, tw, th, 3 * sc); c.fill(); c.restore();
   });
   // the playhead is the top layer: one unbroken line from its head in the ruler to the bottom edge, over the lines and the tabs
@@ -1735,7 +1736,7 @@ function aeEqDraw() {
   bands.forEach((b, i) => {
     if (b.a < 0.02) return; const x = eqFx(b.f, W), y = eqY(eqNoGain(b.type) ? 0 : b.g, H), sel = i === AE.band, hot = AE.eqHover === i || (AE.eqDrag && AE.eqDrag.i === i), r = (sel || hot ? 9.5 : 8) * (0.5 + 0.5 * b.a);
     c.beginPath(); c.arc(x, y, r, 0, 7); c.globalAlpha = (b.on && on ? 1 : 0.5) * (1 - 0.55 * by) * b.a; const hue = b.place === 'side' ? C.fade : C.accent; c.fillStyle = sel ? hue : C.panel2; c.fill(); c.lineWidth = 2; c.strokeStyle = hue; c.stroke();
-    c.fillStyle = sel ? '#fff' : hue; c.font = aeFont('axis', '600'); c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 0.5); c.globalAlpha = 1;
+    c.fillStyle = sel ? C.onDark : hue; c.font = aeFont('axis', '600'); c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 0.5); c.globalAlpha = 1;
   });
   { // the match target: a clear line, with the gap between it and your EQ softly shaded
     const tgOn = !!(AE.matchOpen && AE.match && AE.match.target); if (tgOn) AE.tgt = AE.match.target; const ta = hsGet('ae-tg', tgOn ? 1 : 0);

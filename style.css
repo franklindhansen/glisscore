@@ -44,6 +44,14 @@
   --paper-wait:#d9d6cf;   /* the dim paper of a page whose picture is not drawn yet (the timeline and the preview) */
   --grip-on-turn:rgba(0,0,0,.35); --grip-on-cred:rgba(255,255,255,.85);   /* the two grip lines on a page-turn marker and on the credits marker */
   --tl-shade-glass:rgba(24,30,50,.10);   /* the shade over the timeline outside the video, in full screen where the timeline is glass */
+  --tl-grip-w:1.5px; --tl-grip-dx:2px; --tl-grip-hy:7px; --tl-tab-w:8px; --tl-tab-h:14px;   /* marker grip lines and trim bracket tabs */
+  --tl-bar-w:8px; --tl-bar-inset:3px; --tl-bar-dot:1.4px; --tl-bar-step:5px; --tl-bar-zone:9.5px;   /* part-edge handle dimensions and mouse reach */
+  --tl-space-line:2px; --tl-space-gap:6px; --tl-cut-stripe:7px;   /* space center line and cut-stripe spacing */
+  --tl-ruler-glass-a:.07; --tl-tick-a:.45; --tl-lane-tint-a:.06; --tl-lane-glass-a:.09; --tl-lane-edge-glass-a:.55; --tl-shade-a:.62; --tl-fade-a:.6; --tl-ph-a:.75; --tl-drop-a:.55; --tl-cred-bar-a:.8; --tl-cut-fill-a:.14; --tl-cut-line-a:.5; --tl-box-fill-a:.12; --tl-box-line-a:.8; --tl-sys-now-a:.07; --tl-sys-div-a:.6;   /* timeline tint and line opacities */
+  --stage-wait-tint:rgba(0,0,0,.08);   /* soft wash over an unrendered page preview */
+  --ae-hint-h:24px; --ae-noise-fill-a:.2; --ae-grip-glow-a:.45;   /* waveform hint pill height, noise selection fill opacity, and trim grip glow opacity */
+  --spec-wait:rgba(8,10,24,.55); --spec-shadow:rgba(0,0,0,.6); --spec-hair:rgba(255,255,255,.55); --spec-tip-bg:rgba(14,17,40,.88); --spec-box-edge:rgba(255,255,255,.78); --spec-box-shadow:rgba(0,0,0,.5);   /* spectrogram overlays and Spectra box edges */
+  --ae-paper-shade:rgba(120,130,170,.10); --ae-wave-hi:rgba(255,255,255,.42); --ae-veil-shadow:rgba(20,24,60,.16); --ae-trim-shade:rgba(8,10,20,.34);   /* waveform paper depth, highlight sheen, veil shadow, and trimmed-region shade */
   --ctl-py:7px; --ctl-px:13px; --gap-room:20px; --gap-room-x:22px; --gap-hero:24px;   /* the shared rules' own sizes: a button's and a field's top and bottom padding, a button's side padding, a window's top and bottom padding and its side padding, and the big room round a start card or a window's empty state */
   --type-caption:12px; --type-heading:16px; --type-touch:16px;   /* a note's and a caption's size, a tool's heading, and the size a field has on a touch screen (a phone zooms in on anything smaller) */
   --tip-bridge:7px; --hs-indent:22px; --hs-dot:12px; --hs-arrow-x:5px; --brand-nudge-y:-.1px; --brand-nudge-x:1.33px;   /* a tip's bridge to its (i), the history list's left room, its dot, and its arrow's left edge, and the header logo's small optical shifts */

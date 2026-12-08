@@ -713,7 +713,7 @@ function softPage(thumb, w, h, part) {
     if (part) { const b = part.box; c.drawImage(thumb, b.left * thumb.width, b.top * thumb.height, (b.right - b.left) * thumb.width, (b.bottom - b.top) * thumb.height, (w - part.w) / 2, (h - part.h) / 2, part.w, part.h); }
     else c.drawImage(thumb, (w - tw) / 2, (h - th) / 2, tw, th);
     c.filter = 'none';
-    c.fillStyle = 'rgba(0,0,0,.08)'; c.fillRect(0, 0, w, h);
+    c.fillStyle = TL.C.stageWaitTint; c.fillRect(0, 0, w, h);
   }
   return cv;
 }
@@ -844,7 +844,7 @@ TL.sc = document.createElement('canvas'); TL.sctx = TL.sc.getContext('2d');
 
 function readColors() {
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg'), paper: g('--paper'), paperWait: g('--paper-wait'), thumbEdge: g('--thumb-edge'), gripTurn: g('--grip-on-turn'), gripCred: g('--grip-on-cred'), shadeGlass: g('--tl-shade-glass'), accentInk: g('--accent-ink') };
+  TL.C = { bad: g('--bad'), bg: g('--panel'), ink: g('--ink'), muted: g('--muted'), line: g('--line'), hairline: g('--hairline'), block: g('--block'), wave: g('--wave'), turn: g('--turn'), fade: g('--fade'), cred: g('--cred'), credSoft: g('--cred-soft'), turnSoft: g('--turn-soft'), turnSys: g('--turn-sys'), accentSoft: g('--accent-soft'), play: g('--play'), accent: g('--accent'), panel2: g('--panel2'), pill: g('--pill-bg'), paper: g('--paper'), paperWait: g('--paper-wait'), thumbEdge: g('--thumb-edge'), gripTurn: g('--grip-on-turn'), gripCred: g('--grip-on-cred'), shadeGlass: g('--tl-shade-glass'), accentInk: g('--accent-ink'), onDark: g('--on-dark'), pillInk: g('--pill-ink'), heal: g('--heal'), cut: g('--cut'), stageWaitTint: g('--stage-wait-tint'), specWait: g('--spec-wait'), specShadow: g('--spec-shadow'), specHair: g('--spec-hair'), specTipBg: g('--spec-tip-bg'), specBoxEdge: g('--spec-box-edge'), specBoxShadow: g('--spec-box-shadow'), aePaperShade: g('--ae-paper-shade'), aeWaveHi: g('--ae-wave-hi'), aeVeilShadow: g('--ae-veil-shadow'), aeTrimShade: g('--ae-trim-shade') };
   TL.staticDirty = true;
   aeColorsChanged();          // the editors' pictures are drawn again in the new theme, in the same frame
   peColorsChanged();
@@ -932,14 +932,14 @@ function zoomFit() { layoutTimeline(); S.fitMode = true; setZoom(fitPps(), 0, tr
 
 function drawRuler(c) {
   const { C, vw, rulerH } = TL;
-  if (TL.glass) { c.save(); c.globalAlpha = 0.07; c.fillStyle = C.ink; c.fillRect(0, 0, vw, rulerH); c.restore(); } else { c.fillStyle = C.panel2; c.fillRect(0, 0, vw, rulerH); }
+  if (TL.glass) { c.save(); c.globalAlpha = cvNum('--tl-ruler-glass-a'); c.fillStyle = C.ink; c.fillRect(0, 0, vw, rulerH); c.restore(); } else { c.fillStyle = C.panel2; c.fillRect(0, 0, vw, rulerH); }
   c.strokeStyle = C.line; c.beginPath(); c.moveTo(0, rulerH - .5); c.lineTo(vw, rulerH - .5); c.stroke();
   const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600, 7200, 14400, 43200];
   let step = steps.find(s => s * S.pxPerSec >= 80) || 43200;
   const base = tlVS(), t0 = Math.max(0, x2t(0) - base), t1 = Math.min(duration(), x2t(vw) - base);   // the ruler counts video time
   c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.fillStyle = C.muted; c.strokeStyle = C.muted;
   const minor = step / 5, labelY = rulerLabelY(c, rulerH);
-  c.globalAlpha = .45; c.beginPath();
+  c.globalAlpha = cvNum('--tl-tick-a'); c.beginPath();
   for (let t = Math.floor(t0 / minor) * minor; t <= t1 + 1e-6; t += minor) { if (t < 0) continue; const x = Math.round(t2x(base + t)) + .5; c.moveTo(x, rulerH - 5); c.lineTo(x, rulerH); }
   c.stroke(); c.globalAlpha = 1;
   for (let t = Math.floor(t0 / step) * step; t <= t1 + 1e-6; t += step) {
@@ -972,10 +972,11 @@ function tlGlow(c, col, sc) { if (sc > 1.02) { c.shadowColor = col; c.shadowBlur
 function tlMark(c, x, cy, w, h, sc, col, grip) {
   c.save(); tlGlow(c, col, sc); roundRect(c, x - w / 2, cy - h / 2, w, h, w / 2); c.fillStyle = col; c.fill(); c.restore();
   if (!grip) return;
-  c.strokeStyle = grip; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 2 * sc, cy - 7 * sc); c.lineTo(x - 2 * sc, cy + 7 * sc); c.moveTo(x + 2 * sc, cy - 7 * sc); c.lineTo(x + 2 * sc, cy + 7 * sc); c.stroke(); c.lineWidth = 1;
+  const dx = cvNum('--tl-grip-dx') * sc, hy = cvNum('--tl-grip-hy') * sc;
+  c.strokeStyle = grip; c.lineWidth = cvNum('--tl-grip-w'); c.beginPath(); c.moveTo(x - dx, cy - hy); c.lineTo(x - dx, cy + hy); c.moveTo(x + dx, cy - hy); c.lineTo(x + dx, cy + hy); c.stroke(); c.lineWidth = 1;
 }
 /* a grip that trims (the video's start and end brackets): a line from the ruler to the bottom of the lowest lane, and a tab in the ruler on the side it holds (dir 1: a start, the tab after the line; -1: an end, before it) */
-const TL_GRIP = { w: 8, h: 14 };
+const TL_GRIP = { get w() { return cvNum('--tl-tab-w'); }, get h() { return cvNum('--tl-tab-h'); } };
 function tlGrip(c, x, dir, sc, hot, bottom) {
   const tw = TL_GRIP.w * sc, th = TL_GRIP.h * sc, tabCy = TL.rulerH / 2;
   c.save(); c.fillStyle = TL.C.accent; if (hot) tlGlow(c, TL.C.accent, sc);
@@ -985,9 +986,9 @@ function tlGrip(c, x, dir, sc, hot, bottom) {
 }
 /* A part's edge handle (its start and its end), on the audio lane and on the Audio Editor's waveform: a slim rounded bar in the accent color just inside the block's outer edge, with three dots stacked and centered both ways.
    It shows when pointed at or held, and glows when held. It is not the trim marker's grip (tlGrip). x: the block's edge; dir 1 for a start (the bar after the edge), -1 for an end (before it); top and bot: the lane's own top and bottom. */
-const TL_BAR = { w: 8, inset: 3, dot: 1.4, step: 5, zone: 9.5, get zoneTouch() { return cvNum('--edge-zone-touch'); } };          // the handle's width, its space inside the block's edge and above and below it, a dot's radius, the dots' spacing, and how far from the edge a pointer takes it (px; a finger's reach is the token --edge-zone-touch))
+const TL_BAR = { get w() { return cvNum('--tl-bar-w'); }, get inset() { return cvNum('--tl-bar-inset'); }, get dot() { return cvNum('--tl-bar-dot'); }, get step() { return cvNum('--tl-bar-step'); }, get zone() { return cvNum('--tl-bar-zone'); }, get zoneTouch() { return cvNum('--edge-zone-touch'); } };          // the handle's width, its space inside the block's edge and above and below it, a dot's radius, the dots' spacing, and how far from the edge a pointer takes it (px; a finger's reach is the token --edge-zone-touch))
 const TL_SNAP = 6;          // how close (px) an edge, or a trim bracket, sticks to full length or to the audio's own start and end
-const TL_SPACE = { dots: [0.1, 6], line: 2, stripe: 7 };          // space's dotted center line (dash and gap, width), and the gap between the stripes that mark a cut (px)
+const TL_SPACE = { get dots() { return [0.1, cvNum('--tl-space-gap')]; }, get line() { return cvNum('--tl-space-line'); }, get stripe() { return cvNum('--tl-cut-stripe'); } };          // space's dotted center line (dash and gap, width), and the gap between the stripes that mark a cut (px)
 function tlEdgeBar(c, x, dir, top, bot, sc) {
   const w = TL_BAR.w, x0 = dir > 0 ? x + TL_BAR.inset : x - TL_BAR.inset - w, y0 = top + TL_BAR.inset, h = Math.max(w, bot - top - 2 * TL_BAR.inset), cx = x0 + w / 2, cy = y0 + h / 2;
   c.save(); c.translate(cx, cy); c.scale(sc, sc); c.translate(-cx, -cy); tlGlow(c, TL.C.accent, sc);
@@ -1006,7 +1007,7 @@ function tlSpace(c, x0, x1, y, h, tint) {
 }
 /* what an edge held in will cut: diagonal stripes in the warning color over the stretch */
 function tlCutMark(c, x0, x1, y, h) {
-  if (x1 - x0 < 1) return; c.save(); c.beginPath(); c.rect(x0, y, x1 - x0, h); c.clip(); c.globalAlpha = 0.14; c.fillStyle = TL.C.bad; c.fillRect(x0, y, x1 - x0, h); c.globalAlpha = 0.5; c.strokeStyle = TL.C.bad; c.lineWidth = 1; c.beginPath();
+  if (x1 - x0 < 1) return; c.save(); c.beginPath(); c.rect(x0, y, x1 - x0, h); c.clip(); c.globalAlpha = cvNum('--tl-cut-fill-a'); c.fillStyle = TL.C.bad; c.fillRect(x0, y, x1 - x0, h); c.globalAlpha = cvNum('--tl-cut-line-a'); c.strokeStyle = TL.C.bad; c.lineWidth = 1; c.beginPath();
   for (let x = x0 - h; x < x1; x += TL_SPACE.stripe) { c.moveTo(x, y + h); c.lineTo(x + h, y); }
   c.stroke(); c.restore();
 }
@@ -1092,11 +1093,11 @@ function drawSysBlocks(c) {
     c.save(); c.globalAlpha = dim;
     if (bp < 1) { const k = rvGrow(bp, clamp((q.a - S.vStart) / Math.max(1e-6, vEnd() - S.vStart), 0, 1)), e = 1 - Math.pow(1 - k, 3); c.globalAlpha = e * dim; c.translate(0, (1 - e) * 8); }
     tlBlock(c, x0, x1, trackY, trackH, card ? C.cred : C.line);
-    if (at(S.time, q.a, q.b, q.i1)) { c.save(); c.globalAlpha *= .07; c.fillStyle = C.accent; c.fillRect(x0, trackY, x1 - x0, trackH); c.restore(); }          // the block under the playhead
+    if (at(S.time, q.a, q.b, q.i1)) { c.save(); c.globalAlpha *= cvNum('--tl-sys-now-a'); c.fillStyle = C.accent; c.fillRect(x0, trackY, x1 - x0, trackH); c.restore(); }          // the block under the playhead
     for (let j = 0; j < cells; j++) {
       const [ca, cb] = spreadBounds(q.i0 + j);
       if (at(S.time, ca, cb, q.i0 + j)) { c.fillStyle = C.accentSoft; c.fillRect(t2x(ca), trackY, t2x(cb) - t2x(ca), trackH); }          // the system under the playhead
-      if (j) { c.save(); c.globalAlpha *= .6; c.fillStyle = C.turnSys; c.fillRect(Math.round(t2x(ca)), trackY, 1, trackH); c.restore(); }
+      if (j) { c.save(); c.globalAlpha *= cvNum('--tl-sys-div-a'); c.fillStyle = C.turnSys; c.fillRect(Math.round(t2x(ca)), trackY, 1, trackH); c.restore(); }
     }
     const tx = Math.max(x0 + 7, 7), y = trackY + TL_PAD;
     if (!card) tlThumb(c, slotThumb(q.page), tx, y, tw, th);
@@ -1135,8 +1136,8 @@ function drawLane(c, y, h) {
   const { C, vw } = TL;
   roundRect(c, 0.5, y + 0.5, vw - 1, h - 1, cvNum('--r-sm'));
   if (!TL.glass) { c.fillStyle = C.panel2; c.fill(); }
-  c.save(); c.globalAlpha = TL.glass ? 0.09 : 0.06; c.fillStyle = C.ink; c.fill(); c.restore();
-  c.save(); c.globalAlpha = TL.glass ? 0.55 : 1; c.strokeStyle = C.line; c.lineWidth = 1; c.stroke(); c.restore();
+  c.save(); c.globalAlpha = TL.glass ? cvNum('--tl-lane-glass-a') : cvNum('--tl-lane-tint-a'); c.fillStyle = C.ink; c.fill(); c.restore();
+  c.save(); c.globalAlpha = TL.glass ? cvNum('--tl-lane-edge-glass-a') : 1; c.strokeStyle = C.line; c.lineWidth = 1; c.stroke(); c.restore();
 }
 function drawWave(c) {
   const { C, vw, waveY, waveH } = TL;
@@ -1257,13 +1258,13 @@ function drawHandles(c) {
     }
     const grabbed = !!(TL.drag && TL.drag.kind === 'turn' && TL.drag.i === i), sc = hsGet('t' + i, grabbed ? 1.16 : TL.hover === i ? 1.07 : 1), pw_ = (sysT ? 3 : 13) * sc * (.6 + .4 * pop), ph_ = (sysT ? 14 : 28) * sc * (.6 + .4 * pop), cy = trackY + trackH / 2;
     if (ph) {                                   // not placed yet: dashed
-      c.globalAlpha = .75 * pop; c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash([4, 3]);
+      c.globalAlpha = cvNum('--tl-ph-a') * pop; c.strokeStyle = col; c.lineWidth = 1.5; c.setLineDash([4, 3]);
       if (!sysT) { c.beginPath(); c.moveTo(x + .5, trackY - 3); c.lineTo(x + .5, waveY + waveH); c.stroke(); }
       roundRect(c, x - pw_ / 2, cy - ph_ / 2, pw_, ph_, pw_ / 2); c.fillStyle = C.bg; c.fill(); c.stroke();
       c.setLineDash([]); c.lineWidth = 1; c.globalAlpha = 1; selRing(c, x, cy, pw_, ph_, selSet.has(i)); continue;
     }
     if (D > 0 && !sysT) { c.fillStyle = soft; c.fillRect(bx0, trackY, Math.max(1, bx1 - bx0), trackH); c.fillRect(bx0, waveY, Math.max(1, bx1 - bx0), waveH); }          // a system turn has no transition band; a page turn and the credits marker keep theirs
-    if (!sysT) { c.strokeStyle = col; c.globalAlpha = .55 * pop; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x + .5, trackY + trackH); c.lineTo(x + .5, waveY + waveH); c.stroke(); c.setLineDash([]); } c.globalAlpha = pop;
+    if (!sysT) { c.strokeStyle = col; c.globalAlpha = cvNum('--tl-drop-a') * pop; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x + .5, trackY + trackH); c.lineTo(x + .5, waveY + waveH); c.stroke(); c.setLineDash([]); } c.globalAlpha = pop;
     c.fillStyle = col; if (!sysT) c.fillRect(x - 1, trackY - 3, 2, trackH + 6);
     tlMark(c, x, cy, pw_, ph_, sc, col, sysT ? null : isCr ? C.gripCred : C.gripTurn);       // the grip lines move with the handle
     c.globalAlpha = 1; selRing(c, x, cy, pw_, ph_, selSet.has(i));
@@ -1273,14 +1274,14 @@ function drawHandles(c) {
 function drawCredits(c) {
   if (!creditsAtEnd()) return;
   const { C, vw, trackY, trackH, waveY, waveH } = TL, early = creditsEarlyOn(), xs = t2x(creditsStart()), xe = t2x(early ? S.creditsEnd : vEnd());
-  c.fillStyle = C.cred; c.globalAlpha = 0.8; c.fillRect(xs, trackY + trackH - 5, Math.max(2, xe - xs), 3); c.globalAlpha = 1;
+  c.fillStyle = C.cred; c.globalAlpha = cvNum('--tl-cred-bar-a'); c.fillRect(xs, trackY + trackH - 5, Math.max(2, xe - xs), 3); c.globalAlpha = 1;
 }
 function drawCreditsEnd(c) {
   if (!creditsAtEnd()) return;
   const { C, vw, trackY, trackH, waveY, waveH } = TL, early = creditsEarlyOn(), xe = t2x(early ? S.creditsEnd : vEnd());
   if (!early || xe < -20 || xe > vw + 20) return;
   const grabbed = !!(TL.drag && TL.drag.kind === 'credEnd'), sc = hsGet('cr', grabbed ? 1.16 : TL.hoverCr ? 1.07 : 1), pw_ = 13 * sc, ph_ = 28 * sc, cy = trackY + trackH / 2;
-  c.strokeStyle = C.cred; c.globalAlpha = .55; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xe + .5, trackY + trackH); c.lineTo(xe + .5, waveY + waveH); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+  c.strokeStyle = C.cred; c.globalAlpha = cvNum('--tl-drop-a'); c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xe + .5, trackY + trackH); c.lineTo(xe + .5, waveY + waveH); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
   c.fillStyle = C.cred; c.fillRect(xe - 1, trackY - 3, 2, trackH + 6);
   tlMark(c, xe, cy, pw_, ph_, sc, C.cred, C.gripCred);
 }
@@ -1307,7 +1308,7 @@ function trimText(which) {
 }
 function drawTrim(c) {
   const { C, vw, rulerH, trackY, trackH } = TL, H = TL.h, xs = t2x(S.vStart), xe = t2x(vEnd());
-  c.save(); c.globalAlpha = TL.glass ? 1 : 0.62; c.fillStyle = TL.glass ? C.shadeGlass : C.bg;
+  c.save(); c.globalAlpha = TL.glass ? 1 : cvNum('--tl-shade-a'); c.fillStyle = TL.glass ? C.shadeGlass : C.bg;
   if (xs > 0) c.fillRect(0, rulerH, Math.min(xs, vw), H - rulerH);
   if (xe < vw) c.fillRect(Math.max(xe, 0), rulerH, vw - Math.max(xe, 0), H - rulerH);
   c.restore();
@@ -1317,7 +1318,7 @@ function drawFadeLines(c) {
   const s = S.set, { vw, waveY, waveH, trackY, trackH, C } = TL; if (!(S.pdf || S.audio) || !s.fadesOn || (!s.fadeIn && !s.fadeOut)) return;
   const vs = S.vStart, ve = vEnd(); if (!(ve > vs)) return; const { Li, Lo } = fadeLens(s, vs, ve);
   const top = (S.spreads.length ? trackY : waveY) + 3, bot = (S.audio ? waveY + waveH : trackY + trackH) - 3;
-  c.save(); c.beginPath(); c.rect(0, top - 2, vw, bot - top + 4); c.clip(); c.strokeStyle = C.fade; c.globalAlpha = 0.6; c.lineWidth = 1.5; c.lineJoin = c.lineCap = 'round';
+  c.save(); c.beginPath(); c.rect(0, top - 2, vw, bot - top + 4); c.clip(); c.strokeStyle = C.fade; c.globalAlpha = cvNum('--tl-fade-a'); c.lineWidth = 1.5; c.lineJoin = c.lineCap = 'round';
   const ramp = (t0, t1) => {
     const x0 = t2x(t0), x1 = t2x(t1); if (x1 < 0 || x0 > vw) return;
     const n = Math.max(6, Math.ceil(Math.abs(x1 - x0) / 2)); c.beginPath();
@@ -1435,7 +1436,7 @@ function drawTimeline() {
   const c = TL.ctx, C = TL.C; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.drawImage(TL.sc, 0, 0);       // clear first: in full screen the layer is see-through, and old frames would pile up
   c.setTransform(TL.dpr, 0, 0, TL.dpr, 0, 0);
   drawFadeLines(c); drawHandles(c); drawCreditsEnd(c); drawTrimHandles(c); drawEdges(c);        // the markers are drawn here (not in the cached layer), so their spring can run cheaply every frame
-  if (TL.box) { c.save(); c.globalAlpha = .12; c.fillStyle = C.accent; c.fillRect(TL.box.a, TL.trackY - 6, TL.box.z - TL.box.a, TL.trackH + 12); c.globalAlpha = .8; c.strokeStyle = C.accent; c.lineWidth = 1; c.strokeRect(TL.box.a + .5, TL.trackY - 5.5, TL.box.z - TL.box.a, TL.trackH + 11); c.restore(); }        // the selection box
+  if (TL.box) { c.save(); c.globalAlpha = cvNum('--tl-box-fill-a'); c.fillStyle = C.accent; c.fillRect(TL.box.a, TL.trackY - 6, TL.box.z - TL.box.a, TL.trackH + 12); c.globalAlpha = cvNum('--tl-box-line-a'); c.strokeStyle = C.accent; c.lineWidth = 1; c.strokeRect(TL.box.a + .5, TL.trackY - 5.5, TL.box.z - TL.box.a, TL.trackH + 11); c.restore(); }        // the selection box
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
   if (TL.glow === 'ruler') {
     c.save(); c.shadowColor = C.accent; c.shadowBlur = 14; c.fillStyle = C.accent; c.globalAlpha = 0.14 + 0.14 * pulse; c.fillRect(0, 0, TL.vw, TL.rulerH);
