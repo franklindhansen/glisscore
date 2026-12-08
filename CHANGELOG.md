@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.57
+
+Erase now lives inside Clean in the PDF Editor, and erasing and cleaning work in either order.
+
 ## 1.2.56
 
 Exported videos now keep the right pitch and speed with high-sample-rate audio files.
