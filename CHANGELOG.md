@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.56
+
+Exported videos now keep the right pitch and speed with high-sample-rate audio files.
+
 ## 1.2.55
 
 Erase stray marks and lines from a page in the PDF Editor. Turned pages now show correctly there.
