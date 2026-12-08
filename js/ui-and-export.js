@@ -837,6 +837,7 @@ function _B(...parts) {
 }
 const _u16 = n => [(n >> 8) & 255, n & 255];
 const _u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const _f64 = n => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, n, false); return b; };
 const _zeros = n => new Uint8Array(n);
 function _box(type, ...parts) { const body = _B(...parts); return _B(_u32(body.length + 8), type, body); }
 function _full(type, ver, flags, ...parts) { return _box(type, [ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255], ...parts); }
@@ -948,11 +949,17 @@ class Mp4Writer {
     let atrak = new Uint8Array(0), aDurMs = 0;
     if (hasA && this.pcm) {
       const sr = this.audio.sampleRate, ch = this.audio.channels, frames = this.a.reduce((n, x) => n + x.dur, 0), bpf = 3 * ch;
-      const in24 = _box('in24', _zeros(6), _u16(1), _u16(1), _u16(0), _u32(0), _u16(ch), _u16(16), _u16(0), _u16(0), _u32((sr * 65536) >>> 0), _u32(1), _u32(3), _u32(bpf), _u32(3), _box('wave', _box('frma', 'in24'), _box('enda', [0, 0]), _u32(8), _u32(0)));
+      // QuickTime Sound Sample Description v2 (lpcm): v1 stores sampleRate as 16.16 fixed-point (max 65,535Hz), wrapping 88.2/96/192kHz. v2 uses a 64-bit float rate; flags 0x0e = big-endian, signed integer, packed.
+      const lpcm = _box('lpcm',
+        _zeros(6), _u16(1),
+        _u16(2), _u16(0), _u32(0),
+        _u16(3), _u16(16), _u16(0xfffe), _u16(0), _u32(0x10000),
+        _u32(72), _f64(sr), _u32(ch), _u32(0x7f000000), _u32(24), _u32(0x0e), _u32(bpf), _u32(1),
+        _full('chan', 0, 0, _u32(ch === 1 ? 0x00640001 : 0x00650002), _u32(0), _u32(0)));
       const sc = []; let pv = -1; aChunks.forEach((c, i) => { if (c[0].dur !== pv) { sc.push(i + 1, c[0].dur, 1); pv = c[0].dur; } });
       aDurMs = Math.ceil(frames * Mp4Writer.MT / sr);
       atrak = _box('trak', _full('tkhd', 0, 3, _u32(0), _u32(0), _u32(2), _u32(0), _u32(aDurMs), _zeros(8), _u16(0), _u16(0), _u16(0x100), _u16(0), _MATRIX, _u32(0), _u32(0)), _box('mdia', _full('mdhd', 0, 0, _u32(0), _u32(0), _u32(sr), _u32(frames), _u16(0x55c4), _u16(0)), _full('hdlr', 0, 0, _u32(0), 'soun', _zeros(12), 'SoundHandler\0'),
-        _box('minf', _full('smhd', 0, 0, _zeros(4)), _box('dinf', _full('dref', 0, 0, _u32(1), _full('url ', 0, 1))), _box('stbl', _full('stsd', 0, 0, _u32(1), in24), _full('stts', 0, 0, _u32(1), _u32(frames), _u32(1)),
+        _box('minf', _full('smhd', 0, 0, _zeros(4)), _box('dinf', _full('dref', 0, 0, _u32(1), _full('url ', 0, 1))), _box('stbl', _full('stsd', 0, 0, _u32(1), lpcm), _full('stts', 0, 0, _u32(1), _u32(frames), _u32(1)),
           _full('stsc', 0, 0, _u32(sc.length / 3), _table(sc)), _full('stsz', 0, 0, _u32(bpf), _u32(frames)), this._stco(aOff)))));
     } else if (hasA) {
       const sr = this.audio.sampleRate, ch = this.audio.channels;

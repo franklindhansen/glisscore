@@ -119,7 +119,13 @@ function sniffRateFile(ab) {
     const moov = find(0, n, 'moov'); if (!moov) return null;
     for (let at = moov[0]; at + 8 <= moov[1];) {          // each trak: look for a sound entry (mp4a or alac) in its sample descriptions
       const tk = find(at, moov[1], 'trak'); if (!tk) break; at = tk[1];
-      for (let o = tk[0]; o + 40 <= tk[1]; o++) if (tag(o, 'mp4a') || tag(o, 'alac')) { const r = dv.getUint16(o + 28); if (r >= 8000 && r <= 192000) { sniffRateFile.alac = tag(o, 'alac'); return r; } }
+      const mdia = find(tk[0], tk[1], 'mdia'), mdhd = mdia && find(mdia[0], mdia[1], 'mdhd');
+      const mdhdRate = mdhd && mdhd[0] + (b[mdhd[0]] === 1 ? 24 : 16) <= mdhd[1] ? dv.getUint32(mdhd[0] + (b[mdhd[0]] === 1 ? 20 : 12)) : 0;
+      for (let o = tk[0]; o + 40 <= tk[1]; o++) if (tag(o, 'mp4a') || tag(o, 'alac')) {
+        const isAlac = tag(o, 'alac'), cfgRate = isAlac && o + 68 <= tk[1] && tag(o + 36, 'alac') ? dv.getUint32(o + 64) : 0;
+        const r = cfgRate >= 8000 && cfgRate <= 192000 ? cfgRate : mdhdRate >= 8000 && mdhdRate <= 192000 ? mdhdRate : dv.getUint16(o + 28);
+        if (r >= 8000 && r <= 192000) { sniffRateFile.alac = isAlac; return r; }
+      }
     }
     return null;
   }
