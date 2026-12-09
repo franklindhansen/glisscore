@@ -997,12 +997,12 @@ function tlEdgeBar(c, x, dir, top, bot, sc) {
   c.restore();
 }
 /* Space inside a block: the lane's own background sunken under the block, with a dotted line through the middle and no words. tint: the soft accent while it is being added */
-function tlSpace(c, x0, x1, y, h, tint) {
-  if (x1 - x0 < 1) return; const { C } = TL;
+function tlSpace(c, x0, x1, y, h, tint, cy) {
+  if (x1 - x0 < 1) return; const { C } = TL, my = cy != null ? cy : y + h / 2;
   c.save(); c.beginPath(); c.rect(x0, y, x1 - x0, h); c.clip(); c.fillStyle = C.bg; c.fillRect(x0, y, x1 - x0, h);
   if (tint) { c.fillStyle = C.accentSoft; c.fillRect(x0, y, x1 - x0, h); }
   c.fillStyle = C.hairline; c.fillRect(x0, y, x1 - x0, 1);
-  c.strokeStyle = C.muted; c.lineWidth = TL_SPACE.line; c.lineCap = 'round'; c.setLineDash(TL_SPACE.dots); c.beginPath(); c.moveTo(x0 + TL_BAR.inset, y + h / 2); c.lineTo(x1 - TL_BAR.inset, y + h / 2); c.stroke();
+  c.strokeStyle = C.muted; c.lineWidth = TL_SPACE.line; c.lineCap = 'round'; c.setLineDash(TL_SPACE.dots); c.beginPath(); c.moveTo(x0 + TL_BAR.inset, my); c.lineTo(x1 - TL_BAR.inset, my); c.stroke();
   c.restore();
 }
 /* what an edge held in will cut: diagonal stripes in the warning color over the stretch */
@@ -1164,9 +1164,9 @@ function tlWaveCols(c, pk, G, cap, wp, endX, x0, x1, cy, half, sh = 0) {
   }
 }
 /* A part's label: its place in the recording and its file's name ("1. Allegro"). The name shortens to fit the block, never the number; the hovered part leaves room after it for its × */
-function partLabel(c, j, x0, x1) {
+function partLabel(c, j, x0, x1, noX) {
   const pre = partNo(j) + '. ', x = Math.max(x0 + 7, 7) + 1; c.font = tlFont.label();
-  const room = x1 - x - cvNum('--gap-head') - (j === TL.hoverPart ? cvNum('--erase-x') + cvNum('--gap-tight') : 0); let name = fileBase(partName(S.audio.parts[j].n));
+  const room = x1 - x - cvNum('--gap-head') - (!noX && j === TL.hoverPart ? cvNum('--erase-x') + cvNum('--gap-tight') : 0); let name = fileBase(partName(S.audio.parts[j].n));
   while (name.length > 1 && c.measureText(pre + name).width > room) name = name.slice(0, -2) + '…';
   const text = pre + name; return { x, text, w: c.measureText(text).width };
 }
@@ -1177,15 +1177,16 @@ function partLane() {
   const { waveY, waveH } = TL, bot = waveY + waveH - TL_PAD / 2, gap = cvNum('--gap-tight'), full = waveY + TL_PAD + TL_TIME_DY + cvNum('--type-note') + gap, short = waveY + TL_PAD + cvNum('--type-caption') + gap;
   const tier = bot - full >= TL_WAVE_MIN ? 'full' : bot - short >= TL_WAVE_MIN ? 'label' : 'none'; return { tier, top: tier === 'full' ? full : tier === 'label' ? short : waveY, bot };
 }
-const partWords = (x0, x1) => partLane().tier !== 'none' && x1 - x0 > 28;          // is a block's label drawn? One rule for the label and for its × (a block this narrow has no label either)
+const TL_LABEL_MIN = 28, partWords = (x0, x1) => partLane().tier !== 'none' && x1 - x0 > TL_LABEL_MIN;          // is a block's label drawn? One rule for the label and for its × (a block this narrow has no label either)
 function drawParts(c, pk, G, cap, wp, endX) {
   const { C, vw, waveY, waveH } = TL, { tier, top, bot } = partLane(), text = tier !== 'none';
   const drag = TL.pm && TL.pm.dragId != null ? TL.pm.dragId : -1, list = audLive().map(q => Object.assign({ id: pmId(q.j) }, q)).sort((p, q) => (p.id === drag) - (q.id === drag));          // the part being dragged is drawn last, over the others
   for (const { it, j, id } of list) {
     const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), sh = id === drag ? TL.pm.dragT - a : pmOff(id), x0 = t2x(a + sh), x1 = t2x(b + sh), r0 = t2x(ra + sh), r1 = t2x(rb + sh); if (b <= a || x1 < -4 || x0 > vw + 4) continue;
     c.save(); tlBlock(c, x0, x1, waveY, waveH, C.line);
-    tlSpace(c, x0, r0, waveY, waveH); tlSpace(c, r1, x1, waveY, waveH);          // space before and after the music: sunken, with no words
-    c.fillStyle = C.wave; tlWaveCols(c, pk, G, cap, wp, endX, Math.max(x0, r0) + 1, Math.min(x1, r1) - 1, text ? (top + bot) / 2 : waveY + waveH / 2, text ? (bot - top) / 2 - 1 : waveH / 2 - 3, sh);
+    const wcy = text ? (top + bot) / 2 : waveY + waveH / 2;
+    tlSpace(c, x0, r0, waveY, waveH, false, wcy); tlSpace(c, r1, x1, waveY, waveH, false, wcy);          // space before and after the music: sunken, with no words
+    c.fillStyle = C.wave; tlWaveCols(c, pk, G, cap, wp, endX, Math.max(x0, r0) + 1, Math.min(x1, r1) - 1, wcy, text ? (bot - top) / 2 - 1 : waveH / 2 - 3, sh);
     if (partWords(x0, x1)) { const L = partLabel(c, j, x0, x1); if (tier === 'full') tlBlockText(c, L.x, waveY + TL_PAD, L.text, a, b); else tlBlockLabel(c, L.x, waveY + TL_PAD, L.text); }
     c.restore();
   }

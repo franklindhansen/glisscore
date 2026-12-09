@@ -21,6 +21,12 @@ const SR = 44100, pay = f => ({ name: f.name, mimeType: f.mimeType, buffer: f.bu
     const st = () => p.evaluate(() => ({ turns: S.turns.slice(), saved: S.set.parts.map(q => q.o), audio: S.audio.parts.map(q => q.o), draft: AE.d ? aeSeamOf(AE.d).parts.map(q => q.o) : null, vEndSet: AE.d ? AE.d.vEndSet : S.vEndSet, edits: (AE.d ? AE.d.fx : S.set.fx).spec.edits.map(e => [e.a, e.b]), hist: S.history.length, grips: AE.d ? aeSeamGrips().map(g => ({ k: g.k, side: g.side, x: g.x })) : null }));
     await p.evaluate(() => document.querySelector('[data-audio]').click()); await p.waitForTimeout(1000);
     const s0 = await st(), box = await p.evaluate(() => { const r = document.getElementById('aeCanvas').getBoundingClientRect(); return { left: r.left, top: r.top, y: AE_RULER + 40 }; });
+    const blk = await p.evaluate(() => {
+      const px = (cv, dpr, x, y) => [...cv.getContext('2d').getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data].join(',');
+      const it0 = S.audio.plan.items[0], it1 = S.audio.plan.items[1], [a0, b0] = audPartBlock(it0), [a1, b1] = audPartBlock(it1);
+      return { tl: px(TL.sc, TL.dpr, t2x(b0) - 6, TL.waveY + 4), ae0: px(AE.baseW, AE.dpr, aeX(b0) - 6, AE_RULER + 4), ae1: px(AE.baseW, AE.dpr, aeX(a1) + 6, AE_RULER + 4), gap: px(AE.baseW, AE.dpr, aeX(b0), AE_RULER + 8) };
+    });
+    ok('each part is drawn as a block like the timeline, with a lane gap between them (' + path + ')', blk.ae0 === blk.tl && blk.ae1 === blk.tl && blk.gap !== blk.ae0, JSON.stringify(blk));
     ok('the waveform has a start and an end edge for each part (' + path + ')', s0.grips.length === 6 && s0.grips.filter(g => g.side === 'E').length === 3, JSON.stringify(s0.grips));
     const g = s0.grips.find(q => q.k === 0 && q.side === 'E'), pxPerSec = await p.evaluate(() => (aeX(1) - aeX(0))), dragAE = async (dx) => { await p.mouse.move(box.left + g.x - 3, box.top + box.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(box.left + g.x - 3 + dx * i / 8, box.top + box.y); await p.mouse.up(); await p.waitForTimeout(900); };
     await p.evaluate(() => { AE.nsel = { a: 3.2, b: 3.6 }; AE.nsShow = AE.nsel; });

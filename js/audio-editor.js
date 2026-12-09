@@ -574,30 +574,39 @@ const AE_RULER = 24;          // the ruler: the time labels and the tabs of the 
 const PKID = new WeakMap(); let PKN = 0; const pkId = a => PKID.get(a) || (PKID.set(a, ++PKN), PKN);
 function aeTicks(lo, hi, px) { const span = hi - lo, want = span / Math.max(1, px / 90); let st = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800].find(v => v >= want) || 3600; return st; }
 /* the ruler across the top of the picture, the same in the wave and the spectrogram: its floor, a tall tick and a time at every step, and small ticks between (as in the video timeline) */
+function aeGrid(c, W, C, lo, hi, top, bot) {
+  const x0 = AE_PAD, x1 = W - AE_PAD, st = aeTicks(lo, hi, x1 - x0), k = (x1 - x0) / (hi - lo), first = Math.ceil(lo / st) * st;
+  c.save(); c.globalAlpha = 0.5; c.fillStyle = C.line;
+  for (let t = first, n = 0; t <= hi && n < 80; t += st, n++) c.fillRect(Math.round(x0 + (t - lo) * k) + 0.5, top, 1, bot - top);
+  c.restore();
+}
+function aeCenterLine(c, x0, x1, cy, C) {
+  c.save(); c.globalAlpha = 0.8; c.strokeStyle = C.accent; c.lineWidth = 1.4; c.lineCap = 'round'; c.setLineDash([0.1, 6]);
+  c.beginPath(); c.moveTo(x0, cy); c.lineTo(x1, cy); c.stroke(); c.restore();
+}
 function aeRuler(c, W, C, lo, hi, grid, Hc) {
   const x0 = AE_PAD, x1 = W - AE_PAD, st = aeTicks(lo, hi, x1 - x0), k = (x1 - x0) / (hi - lo), first = Math.ceil(lo / st) * st, minor = st / 5;
+  if (grid) aeGrid(c, W, C, lo, hi, AE_RULER, Hc);
   c.save(); c.font = rulerFont(); c.textBaseline = 'alphabetic'; c.textAlign = 'left'; const labelY = rulerLabelY(c, AE_RULER);
   c.globalAlpha = 0.5; c.fillStyle = C.line; c.fillRect(0, AE_RULER - 1, W, 1);          // the ruler's floor
   c.globalAlpha = 0.55; c.fillStyle = C.muted; for (let t = Math.ceil(lo / minor) * minor, n = 0; t <= hi && n < 400; t += minor, n++) { const x = Math.round(x0 + (t - lo) * k) + 0.5; if (x < x0 - 1 || x > x1 + 1) continue; c.fillRect(x - 0.5, AE_RULER - 5, 1, 4); }          // the small ticks
   for (let t = first, n = 0; t <= hi && n < 80; t += st, n++) {
     const x = Math.round(x0 + (t - lo) * k) + 0.5;
-    if (grid) { c.globalAlpha = 0.5; c.fillStyle = C.line; c.fillRect(x, AE_RULER, 1, Hc - AE_RULER); }
     c.globalAlpha = 0.8; c.fillStyle = C.muted; c.fillRect(x - 0.5, AE_RULER - 9, 1, 8);          // the tall tick
     if (x < x0 + 22 || x > x1 - 34) continue; c.globalAlpha = 0.85; const m = Math.floor(t / 60), sec = t - m * 60; c.fillText(st < 1 ? m + ':' + sec.toFixed(1).padStart(4, '0') : m + ':' + String(Math.round(sec)).padStart(2, '0'), x + 4, labelY);
   }
   c.restore();
 }
-function aePaper(c, W, H, Hc, C, lo, hi, cy, half, plain) {
+function aePaper(c, W, H, Hc, C, lo, hi, cy, half, plain, lane) {
   const rad = cvNum('--r-card');
   roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.fillStyle = C.panel2; c.fill();
   c.save(); roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.clip();
   let g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, withAlpha(C.aePaperShade, 0)); g.addColorStop(1, C.aePaperShade); c.fillStyle = g; c.fillRect(0, 0, W, H);
   const x0 = AE_PAD, x1 = W - AE_PAD;
-  aeRuler(c, W, C, lo, hi, !plain, Hc);
+  aeRuler(c, W, C, lo, hi, !plain && !lane, Hc);
   if (plain) { c.restore(); c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.stroke(); return; }
-  c.globalAlpha = 1; c.strokeStyle = C.line; c.lineWidth = 1; c.setLineDash([2, 4]); c.globalAlpha = 0.55;
-  c.setLineDash([]);
-  c.globalAlpha = 0.8; c.strokeStyle = C.accent; c.lineWidth = 1.4; c.lineCap = 'round'; c.setLineDash([0.1, 6]); c.beginPath(); c.moveTo(x0, cy); c.lineTo(x1, cy); c.stroke(); c.setLineDash([]);
+  if (lane) { c.globalAlpha = cvNum('--tl-lane-tint-a'); c.fillStyle = C.ink; c.fillRect(0, AE_RULER, W, Hc - AE_RULER); c.restore(); c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.stroke(); return; }
+  aeCenterLine(c, x0, x1, cy, C);
   c.restore(); c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = C.line; roundRect(c, 0.5, 0.5, W - 1, H - 1, rad); c.stroke();
 }
 /* the heights the wave is drawn from. With the limiter on, each 10ms is brought down by what the limiter takes off there (read from the limiter's own output when the loudness was measured), so the picture is the sound that comes out */
@@ -622,6 +631,12 @@ const aeInsetNow = () => { const dlg = $('#audioDlg'); if (dlg.classList.contain
 const aeHc = () => { const cv = $('#aeCanvas'); return Math.max(60, cv.clientHeight - aeInsetNow()); };
 /* the waveform's own center line, below the ruler and above the glass transport: where the wave is drawn, and where the picture's note sits (aeNotePlace hands it to the style) */
 const aeCy = Hc => AE_RULER + (Hc - AE_RULER) / 2 - 2;
+/* the waveform's center line and half-height: with several files, the waveform sits below the part's label (shared with the timeline's part lane) */
+function aeWaveBox(Hc, several) {
+  if (!several) return { cy: aeCy(Hc), half: (Hc - AE_RULER) / 2 - 8 };
+  const top = AE_RULER + TL_PAD + cvNum('--type-caption') + cvNum('--gap-tight'), bot = Hc - TL_PAD / 2;
+  return { cy: (top + bot) / 2, half: Math.max(8, (bot - top) / 2 - 1) };
+}
 function aeNotePlace() { const w = $('.ae-wave'); if (w) w.style.setProperty('--ae-cy', aeCy(aeHc()) + 'px'); }
 /* the columns of the picture: the loudest peak under each pixel (worked out once per picture, not once per pass) */
 function aeColumns(src, lo, hi, W, L) {
@@ -635,9 +650,9 @@ function aeColumns(src, lo, hi, W, L) {
 }
 /* the part of the picture that only changes when the sound, the zoom or the size does: the paper and the wave (or the spectrogram). It is drawn once and copied for every frame, so playing and moving sliders stay light. */
 function aePaintBase(c, o) {
-  const { W, H, Hc, C, lo, hi, cy, half, pk, pk0, G, cap, changed, specOn, L } = o;
+  const { W, H, Hc, C, lo, hi, cy, half, pk, pk0, G, cap, changed, specOn, L, several } = o;
   c.setTransform(AE.dpr, 0, 0, AE.dpr, 0, 0); c.clearRect(0, 0, W, H);
-  aePaper(c, W, Hc, Hc, C, lo, hi, cy, half, specOn);
+  aePaper(c, W, Hc, Hc, C, lo, hi, cy, half, specOn, several);
   c.save(); roundRect(c, 1, 1, W - 2, Hc - 2, 9); c.clip();
   if (specOn) { specDraw(c, AE_RULER + 2, Hc - 8); specAxis(c, AE_RULER + 2, Hc - 8); c.restore(); return; }
   const x0 = Math.floor(AE_PAD), cols = aeColumns(pk, lo, hi, W, L), cols0 = changed ? aeColumns(pk0, lo, hi, W, L) : null;
@@ -651,10 +666,31 @@ function aePaintBase(c, o) {
     }
   };
   const wg = c.createLinearGradient(0, cy - half, 0, cy + half); wg.addColorStop(0, withAlpha(C.onDark, 0)); wg.addColorStop(0.5, C.aeWaveHi); wg.addColorStop(1, withAlpha(C.onDark, 0));          // a lighter core, so the wave reads as a rounded form
-  if (changed) { c.save(); c.fillStyle = C.ink; c.globalAlpha = 0.45; bars(cols0, 1, true); c.restore(); }
-  c.save(); c.translate(0, 2.5); c.fillStyle = C.ink; c.globalAlpha = 0.09; bars(cols, G, false); c.restore();               // a soft shadow underneath
-  c.fillStyle = C.wave; c.globalAlpha = 1; bars(cols, G, false);
-  c.save(); c.fillStyle = wg; bars(cols, G, false); c.restore();
+  const drawWave = () => {
+    if (changed) { c.save(); c.fillStyle = C.ink; c.globalAlpha = 0.45; bars(cols0, 1, true); c.restore(); }
+    c.save(); c.translate(0, 2.5); c.fillStyle = C.ink; c.globalAlpha = 0.09; bars(cols, G, false); c.restore();               // a soft shadow underneath
+    c.fillStyle = C.wave; c.globalAlpha = 1; bars(cols, G, false);
+    c.save(); c.fillStyle = wg; bars(cols, G, false); c.restore();
+  };
+  if (several) {
+    const mapX = t => AE_PAD + (t - lo) / (hi - lo) * (W - 2 * AE_PAD), top = AE_RULER, hh = Hc - AE_RULER;
+    for (const { it, j } of audLive()) {
+      const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), xa = mapX(a), xb = mapX(b), r0 = mapX(ra), r1 = mapX(rb);
+      if (b <= a || xb < -4 || xa > W + 4) continue;
+      c.save(); tlBlock(c, xa, xb, top, hh, C.line);
+      tlSpace(c, xa, r0, top, hh, false, cy); tlSpace(c, r1, xb, top, hh, false, cy);
+      const mx0 = Math.max(xa, r0), mx1 = Math.min(xb, r1);
+      if (mx1 > mx0 + 1) {
+        c.save(); c.beginPath(); c.rect(mx0 + 1, top, mx1 - mx0 - 2, hh); c.clip();
+        aeGrid(c, W, C, lo, hi, top, Hc);
+        aeCenterLine(c, mx0 + 1, mx1 - 1, cy, C);
+        drawWave();
+        c.restore();
+      }
+      if (xb - xa > TL_LABEL_MIN) { const L0 = partLabel(c, j, xa, xb, true); tlBlockLabel(c, L0.x, top + TL_PAD, L0.text); }
+      c.restore();
+    }
+  } else drawWave();
   c.restore();
 }
 /* a CSS color as rgba(…) with the given opacity */
@@ -685,14 +721,15 @@ function aeDraw() {
   if (AE.cyHc !== Hc) { AE.cyHc = Hc; aeNotePlace(); }          // the note's place follows the picture's height (a resize, full screen, the transport's inset)
   const dvs = AE.dvs = AE.drag ? hsSnap('ae-vs', d.vStart) : hsGet('ae-vs', d.vStart), end = AE.dve = AE.drag ? hsSnap('ae-ve', endT) : hsGet('ae-ve', endT);
   { const tg = AE.sdrag ? [AE.sdrag.lo, AE.sdrag.hi] : AE.zoom ? [AE.zoom.lo, AE.zoom.hi] : aeFull(), still = AE.drag || AE.scrub || AE.nsDrag || AE.zdrag || AE.sdrag; /* while an edge is held the picture holds its scale, so the edge stays under the pointer */ AE.rlo = still ? hsSnap('ae-rlo', tg[0]) : hsGet('ae-rlo', tg[0]); AE.rhi = still ? hsSnap('ae-rhi', tg[1]) : hsGet('ae-rhi', tg[1]); }
-  const pk0 = S.audio.peaks, pk = aePeakMorph(aeShownPeaks(hd)), cap = limOn(hd) ? Math.pow(10, (LIM_CEIL - LIM_GUARD) / 20) : 0, G = hsGet('ae-lv', AE.G || 1), cy = aeCy(Hc), half = (Hc - AE_RULER) / 2 - 8, x0 = AE_PAD, x1 = W - AE_PAD, changed = Math.abs(G - 1) > 0.01 || pk !== pk0, e = clamp(hsGet('ae-vt', AE.view === 'spec' ? 1 : 0), 0, 1), showSpec = AE.view === 'spec' || e > 0.004, showWave = AE.view !== 'spec' || e < 0.996, specOn = showSpec && !!AE.spec;          // e: how far the picture has turned from the waveform (0) to the spectrum (1)
+  const pk0 = S.audio.peaks, pk = aePeakMorph(aeShownPeaks(hd)), cap = limOn(hd) ? Math.pow(10, (LIM_CEIL - LIM_GUARD) / 20) : 0, G = hsGet('ae-lv', AE.G || 1), several = !!(S.audio.plan && audLive().length > 1), { cy, half } = aeWaveBox(Hc, several), x0 = AE_PAD, x1 = W - AE_PAD, changed = Math.abs(G - 1) > 0.01 || pk !== pk0, e = clamp(hsGet('ae-vt', AE.view === 'spec' ? 1 : 0), 0, 1), showSpec = AE.view === 'spec' || e > 0.004, showWave = AE.view !== 'spec' || e < 0.996, specOn = showSpec && !!AE.spec;          // e: how far the picture has turned from the waveform (0) to the spectrum (1)
   // the base pictures (the waveform and the spectrum, each on its own canvas): redrawn only when something they show has changed
+  const partKey = several ? S.audio.parts.map(q => q.i + ':' + q.o).join(',') : '';
   const baseOf = (slot, sp) => {
-    const key = [cv.width, cv.height, Hc, AE.rlo.toFixed(5), AE.rhi.toFixed(5), sp ? (AE.spec ? pkId(AE.spec.cv) + ':' + AE.spec.done : AE.specLoad ? 'w' : 0) : pkId(pk) + '|' + pkId(pk0) + '|' + G.toFixed(4) + '|' + changed + '|' + cap, C.wave, C.ink, C.panel2, C.line, C.muted, C.accent, !sp && AE.pkAnim ? performance.now() : 0].join('|');
+    const key = [cv.width, cv.height, Hc, AE.rlo.toFixed(5), AE.rhi.toFixed(5), sp ? (AE.spec ? pkId(AE.spec.cv) + ':' + AE.spec.done : AE.specLoad ? 'w' : 0) : pkId(pk) + '|' + pkId(pk0) + '|' + G.toFixed(4) + '|' + changed + '|' + cap + '|' + partKey, C.wave, C.ink, C.panel2, C.block, C.bg, C.line, C.muted, C.accent, !sp && AE.pkAnim ? performance.now() : 0].join('|');
     const b = AE[slot] || (AE[slot] = document.createElement('canvas'));
     if (AE[slot + 'Key'] !== key || b.width !== cv.width || b.height !== cv.height) {
       b.width = cv.width; b.height = cv.height; AE[slot + 'Key'] = key;
-      aePaintBase(b.getContext('2d'), { W, H, Hc, C, lo: AE.rlo, hi: AE.rhi, cy, half, pk, pk0, G, cap, changed, specOn: sp, L });
+      aePaintBase(b.getContext('2d'), { W, H, Hc, C, lo: AE.rlo, hi: AE.rhi, cy, half, pk, pk0, G, cap, changed, specOn: sp, L, several: !sp && several });
     }
     return b;
   };
@@ -713,7 +750,7 @@ function aeDraw() {
   // the parts that will not be used
   const xs = aeX(dvs), xe = aeX(end); c.fillStyle = C.aeTrimShade;
   if (xs > x0) c.fillRect(0, 0, xs, Hc); if (xe < x1) c.fillRect(xe, 0, W - xe, Hc);
-  aeSeams(c, Hc, C);
+  const seamTag = aeSeams(c, Hc, C, specOn && e > 0.5);
 
   // the volume envelope: where the fades take the sound down. It follows the fade settings as they change (length and curve glide), and a faint veil dims the part of the wave the fades remove
   { const fe = aeFadeFn(hd, true), lim = Math.max(0, (end - dvs) / 2), Li = Math.min(fe.Li, lim), Lo = Math.min(fe.Lo, lim); if (Li > 0.001 || Lo > 0.001) {
@@ -740,6 +777,7 @@ function aeDraw() {
   });
   // the playhead is the top layer: one unbroken line from its head in the ruler to the bottom edge, over the lines and the tabs
   { const px = aeX(AE.pos); c.fillStyle = C.play; c.fillRect(px - 1, 0, 2, Hc); c.beginPath(); c.moveTo(px - 5, 0); c.lineTo(px + 5, 0); c.lineTo(px, 8); c.closePath(); c.fill(); }
+  if (seamTag) tlTag(c, seamTag.x, seamTag.y, seamTag.txt, AE.cw);          // after the playhead, so the tag is never cut by the line
 }
 /* the audio follows the draft's part list (an Undo, a Redo, or a step in the History window brings an earlier one back) */
 function aeSeamSync() {
@@ -791,29 +829,35 @@ function aeHitSeam(x, y, Hc) {
   for (const g of aeSeamGrips()) { const off = Math.abs(x - g.x), side = g.side === 'E' ? x <= g.x + 2 : x >= g.x - 2; if (off <= bd && side && (!best || off < bd || (g.side === 'E') === (x < g.x))) { bd = off; best = g; } }
   return best;
 }
-/* each part's block: space sunken inside it with no words, and with several files a division where each part starts and its name along the top; then the handle under the pointer and the tag */
-function aeSeams(c, Hc, C) {
-  const live = audLive(); if (!live.length || !S.audio.plan) return; const top = AE_RULER, hh = Hc - AE_RULER, act = AE.sdrag, several = live.length > 1;
-  c.save(); c.font = aeFont('caption', '600'); c.textBaseline = 'top';
-  live.forEach(({ it, j }, k) => {
-    const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), xa = aeX(a), xb = aeX(b); if (xb < 0 || xa > AE.cw) return;
-    tlSpace(c, xa, aeX(ra), top, hh); tlSpace(c, aeX(rb), xb, top, hh);
-    if (!several) return;
-    if (k) { c.fillStyle = C.line; c.fillRect(Math.round(xa), top, 1, hh); }
-    c.save(); c.beginPath(); c.rect(Math.max(0, xa), AE_RULER, Math.max(0, Math.min(xb, AE.cw) - Math.max(0, xa)), Hc - AE_RULER); c.clip();
-    c.fillStyle = C.muted; c.fillText((k + 1) + '. ' + fileBase(partName(S.audio.parts[j].n)), Math.max(xa, 0) + cvNum('--gap-head'), AE_RULER + cvNum('--gap-label') + 2); c.restore();
-  });
-  c.restore();
+/* each part's block: in waveform view, several files are painted as blocks in aePaintBase; here we draw space (for one file or spectrogram), active cut/add marks, and the hovered/held edge handle */
+function aeSeams(c, Hc, C, specOn) {
+  const live = audLive(); if (!live.length || !S.audio.plan) return null; const top = AE_RULER, hh = Hc - AE_RULER, act = AE.sdrag, several = live.length > 1, wcy = specOn ? undefined : aeWaveBox(Hc, several).cy;
+  if (specOn || !several) {
+    c.save(); c.font = tlFont.label(); c.textBaseline = 'top';
+    live.forEach(({ it, j }, k) => {
+      const [a, b] = audPartBlock(it), [ra, rb] = audPartSpan(it), xa = aeX(a), xb = aeX(b); if (xb < 0 || xa > AE.cw) return;
+      tlSpace(c, xa, aeX(ra), top, hh, false, wcy); tlSpace(c, aeX(rb), xb, top, hh, false, wcy);
+      if (!several) return;
+      if (k) { c.fillStyle = C.line; c.fillRect(Math.round(xa), top, 1, hh); }
+      if (xb - xa > TL_LABEL_MIN) {
+        c.save(); c.beginPath(); c.rect(Math.max(0, xa), AE_RULER, Math.max(0, Math.min(xb, AE.cw) - Math.max(0, xa)), Hc - AE_RULER); c.clip();
+        const L0 = partLabel(c, j, xa, xb, true); c.fillStyle = C.muted; c.fillText(L0.text, L0.x, AE_RULER + TL_PAD); c.restore();
+      }
+    });
+    c.restore();
+  }
   const grips = aeSeamGrips(), pps = (aeW() - 2 * AE_PAD) / (AE.rhi - AE.rlo);
   if (act && act.side === 'S' && act.mark != null) {          // a start edge held in: the stretch it will cut or add, marked until it is let go
     const g = grips.find(q => q.k === act.k && q.side === 'S'), dx = (act.mark - act.head0) / act.rate * pps;
-    if (g) { if (dx > 0) tlCutMark(c, g.x, g.x + dx, top, hh); else if (dx < 0) tlSpace(c, g.x + dx, g.x, top, hh, true); }
+    if (g) { if (dx > 0) tlCutMark(c, g.x, g.x + dx, top, hh); else if (dx < 0) tlSpace(c, g.x + dx, g.x, top, hh, true, wcy); }
   }
+  let tag = null;
   for (const g of grips) {
     if (g.x < -14 || g.x > AE.cw + 14) continue; const grabbed = !!act && act.k === g.k && act.side === g.side, hot = grabbed || (!act && !!AE.hoverSeam && AE.hoverSeam.k === g.k && AE.hoverSeam.side === g.side), sc = hsGet('ae-edge-' + g.k + g.side, grabbed ? 1.12 : hot ? 1.05 : 1);
     if (hot || sc > 1.001) tlEdgeBar(c, Math.round(g.x), g.side === 'S' ? 1 : -1, top, Hc, sc);
-    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tlTag(c, g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), Hc - tlTagH() - cvNum('--gap-tight'), txt, AE.cw); }          // at the waveform's foot, under every part's label
+    if (hot) { const parts = act && act.side === 'S' && act.parts ? act.parts : S.audio.parts, txt = seamLen(g, parts).txt; if (txt) tag = { x: g.x + (act && act.side === 'S' && act.mark != null ? (act.mark - act.head0) / act.rate * pps : 0), y: Hc - tlTagH() - cvNum('--gap-tight'), txt }; }          // at the waveform's foot, under every part's label
   }
+  return tag;
 }
 /* dragging the handles (staying inside the audio, with a snap at its ends) */
 function aeHit(x) { const d = AE.d, xs = aeX(d.vStart), xe = aeX(aeEnd(d)); if (x >= xs - 10 && x <= xs + 14) return 'start'; if (x >= xe - 14 && x <= xe + 10) return 'end'; return null; }
