@@ -803,9 +803,9 @@ function peDrawCard(card, sl, frame) {
     if (frame === undefined) frame = peCropOn(id) ? peCropBox(id) : null;
     const k = Math.min(w / (side ? t.height : t.width), h / (side ? t.width : t.height)), tw = t.width * k, th = t.height * k, b = frame && frame.box;
     x.save(); x.translate(w / 2, h / 2); x.rotate(rot * Math.PI / 180); x.drawImage(t, -tw / 2, -th / 2, tw, th);
-    if (b) { const fx = -tw / 2 + b[0] * tw, fy = -th / 2 + b[1] * th, fw = (b[2] - b[0]) * tw, fh = (b[3] - b[1]) * th;
-      x.fillStyle = 'rgba(10,14,30,.42)'; x.fillRect(-tw / 2, -th / 2, tw, fy + th / 2); x.fillRect(-tw / 2, fy + fh, tw, th / 2 - fy - fh); x.fillRect(-tw / 2, fy, fx + tw / 2, fh); x.fillRect(fx + fw, fy, tw / 2 - fx - fw, fh);
-      x.strokeStyle = PE.accent || '#2f6df6'; x.lineWidth = 3; if (frame.shared) x.setLineDash([9, 6]); x.strokeRect(fx, fy, fw, fh); }          // a dashed frame is borrowed: the page has no music of its own
+    if (b) { const fx = -tw / 2 + b[0] * tw, fy = -th / 2 + b[1] * th, fw = (b[2] - b[0]) * tw, fh = (b[3] - b[1]) * th, cs = getComputedStyle(document.documentElement);
+      x.fillStyle = cs.getPropertyValue('--crop-scrim').trim() || 'rgba(10,14,30,.42)'; x.fillRect(-tw / 2, -th / 2, tw, fy + th / 2); x.fillRect(-tw / 2, fy + fh, tw, th / 2 - fy - fh); x.fillRect(-tw / 2, fy, fx + tw / 2, fh); x.fillRect(fx + fw, fy, tw / 2 - fx - fw, fh);
+      x.strokeStyle = PE.accent || cs.getPropertyValue('--accent').trim() || '#3f55e6'; x.lineWidth = 3; if (frame.shared) x.setLineDash([9, 6]); x.strokeRect(fx, fy, fw, fh); }          // a dashed frame is borrowed: the page has no music of its own
     x.restore(); return;
   }
   const t = slotBase(PE.mode === 'dim' && dimKey(sl) ? Object.assign({}, sl, { dim: null }) : sl, peAspect());          // in Dim the boxes are live on top, so the picture under them is drawn without the dimming

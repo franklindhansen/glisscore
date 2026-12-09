@@ -1986,7 +1986,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 /* ==================== PDF Editor ====================
    The Audio Editor's shape: a tool list on the left, one window on the right. The window has a head (title, what the tool does,
    its buttons), the tool's options, then the pages, then a status bar. Pages look like paper: no card frame, just a soft shadow. */
-.dlg.editor.pe{width:min(1040px,96vw);height:min(88vh,880px);max-height:calc(100dvh - 32px);grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+.dlg.editor.pe{width:min(1040px,96vw);height:min(88vh,880px);max-height:calc(100dvh - var(--ae-margin));grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
 .pe-main{display:grid;grid-template-columns:196px minmax(0,1fr);gap:var(--pe-edge);min-height:0}
 
 /* the tool list: grouped, with the same gliding pill as the Audio Editor */
@@ -2007,7 +2007,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-win{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel2);overflow:hidden}
 .pe-win{position:relative}
 .pe-top{position:relative;flex:none}
-.pe-rule{display:block;flex:none;height:1px;background:var(--line)}
+.pe-rule{display:block;flex:none;height:var(--hair);background:var(--line)}
 .pe-rule.pe-snap{position:absolute;left:0;right:0;pointer-events:none}
 .pe-tv[hidden]{display:none}
 .pe-tv.sliding{position:absolute;left:0;right:0;top:0;pointer-events:none}
@@ -2072,7 +2072,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe .page-card canvas{display:block;width:100%;height:auto;margin:auto 0;border:0;border-radius:var(--r-paper);background:var(--paper);pointer-events:none;box-shadow:var(--page-shadow);transition:opacity var(--ae-ms) var(--ease-color),transform var(--t-hover) var(--spring-hover)}
 @media (hover:hover){
   .pe .page-card:not(.na):not(.pe-hole):hover{background:color-mix(in srgb,var(--ink) 4%,transparent);transform:none}
-  .pe .page-card:not(.na):not(.pe-hole):hover canvas{transform:translateY(-2px)}          /* the page lifts; the bar and the tick under it stay still */
+  .pe .page-card:not(.na):not(.pe-hole):hover canvas{transform:translateY(calc(-1 * var(--gap-sub)))}          /* the page lifts; the bar and the tick under it stay still */
   .pe .page-card:not(.na):not(.pe-hole):hover canvas{box-shadow:var(--page-shadow-hover)}
 }
 .pe .page-card:not(.na):not(.pe-hole):active:not(:has(.pe-tools:active)){transform:scale(.97);transition-duration:.14s;transition-timing-function:var(--ease-out)}          /* pressing a card's own bar (Rotate, Repeat) does not shrink the card: the page must not move beneath the turn */
@@ -2084,7 +2084,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe .page-card.na{cursor:default}
 .pe .page-card.na canvas{opacity:var(--inactive);filter:grayscale(1)}
 /* the tick: a check in a circle on the page's corner, always showing in Arrange and in every tick tool. A left-out page is dimmed and carries a crossed-eye badge */
-.pe .page-card .tick{top:var(--gap-head);right:var(--gap-head);width:22px;height:22px;border:1.5px solid var(--paper);background:var(--accent);color:var(--on-dark);box-shadow:var(--chip-shadow);transition:background-color var(--ae-quick) var(--ease-color),border-color var(--ae-quick) var(--ease-color),opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press)}
+.pe .page-card .tick{top:var(--gap-head);right:var(--gap-head);width:var(--step-s);height:var(--step-s);border:var(--crop-edge) solid var(--paper);background:var(--accent);color:var(--on-dark);box-shadow:var(--chip-shadow);transition:background-color var(--ae-quick) var(--ease-color),border-color var(--ae-quick) var(--ease-color),opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press)}
 .pe .page-card .tick svg{width:12px;height:12px}
 .pe .page-card.off .tick{background:var(--chip-bg);color:transparent;border-color:var(--chip-edge)}
 .pe .pe-grid:not(.ticks) .tick,.pe .page-card.na .tick{opacity:0;transform:scale(.6)}
@@ -2098,7 +2098,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 }
 .pe-pos:empty{display:none}
 .pe-foot .num{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-note);color:var(--muted)}
-.pe-foot .num{max-width:80px}
+.pe-foot .num{max-width:var(--num-w)}
 .pe-cp{display:inline-flex;vertical-align:-.125em;margin-right:var(--gap-snug);font-style:normal}
 .pe-cp svg{width:1em;height:1em}          /* the copy glyph of a repeated page (the same one as the card's Repeat button), as tall as the digits beside it */
 @supports (text-box:trim-both cap alphabetic){.pe-foot .num{text-box:trim-both cap alphabetic;padding-block:var(--gap-label)}}          /* the tag's digits are trimmed to their height like the bubble's, so both share one center line; the padding keeps the copy glyph from being clipped */
@@ -2110,12 +2110,12 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-measure{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}          /* sized by the pill's own rules, never seen; used only to measure a digit */
 .pe-pos .pe-strip{position:absolute;left:0;top:0;display:flex;width:200%;height:100%;will-change:transform}
 /* rotate and repeat float on the page while you point at it, in a small frosted bar */
-.pe-tools{position:absolute;left:50%;bottom:var(--gap-head);display:flex;gap:var(--gap-sub);padding:var(--gap-snug);border-radius:var(--r-card);background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-shadow),inset 0 0 0 1px var(--glass-edge),0 0 0 .5px var(--glass-ring);opacity:0;transform:translate(-50%,4px);pointer-events:none;transition:opacity var(--ae-quick) var(--ease-ui),transform var(--t-hover) var(--spring-hover)}
+.pe-tools{position:absolute;left:50%;bottom:var(--gap-head);display:flex;gap:var(--gap-sub);padding:var(--gap-snug);border-radius:var(--r-card);background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-shadow),inset 0 0 0 1px var(--glass-edge),0 0 0 .5px var(--glass-ring);opacity:0;transform:translate(-50%,var(--ae-lift-sm));pointer-events:none;transition:opacity var(--ae-quick) var(--ease-ui),transform var(--t-hover) var(--spring-hover)}
 .pe .pe-grid.arrange .page-card:hover .pe-tools,.pe .pe-grid.arrange .page-card:focus-within .pe-tools{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 @media (hover:none){.pe .pe-grid.arrange .pe-tools{opacity:1;transform:translate(-50%,0);pointer-events:auto}}
 /* in Re-kilter and Crop the bar holds one button, on the page's other top corner from the tick: it opens the page large */
 .pe-grid.arrange .pe-tools [data-act=open],.pe-grid.opens .pe-tools button:not([data-act=open]){display:none}
-.pe .pe-grid.opens .pe-tools{left:var(--gap-head);top:var(--gap-head);bottom:auto;transform:translateY(-4px)}
+.pe .pe-grid.opens .pe-tools{left:var(--gap-head);top:var(--gap-head);bottom:auto;transform:translateY(calc(-1 * var(--ae-lift-sm)))}
 .pe .pe-grid.opens .page-card:not(.off):not(.na):hover .pe-tools,.pe .pe-grid.opens .page-card:not(.off):not(.na):focus-within .pe-tools{opacity:1;transform:none;pointer-events:auto}
 @media (hover:none){.pe .pe-grid.opens .page-card:not(.off):not(.na) .pe-tools{opacity:1;transform:none;pointer-events:auto}}
 .pe-tools button{display:grid;place-items:center;width:var(--w-glass);height:var(--h-glass);padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--ink);cursor:pointer;transition:background-color var(--ae-quick) var(--ease-color),color var(--ae-quick) var(--ease-color),transform .14s var(--ease-out)}
@@ -2129,11 +2129,11 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .page-card.pe-ghost canvas{box-shadow:var(--ghost-shadow)}
 .page-card.pe-ghost .tick,.page-card.pe-ghost .pe-tools{display:none}
 .page-card.pe-ghost .pe-foot{visibility:hidden}          /* you carry the page only; its number stays on its row's line and rolls there when you let go */
-.pe .page-card.pe-hole{background:color-mix(in srgb,var(--accent) 8%,transparent);outline:1.5px dashed color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:-1px}
+.pe .page-card.pe-hole{background:color-mix(in srgb,var(--accent) 8%,transparent);outline:var(--crop-edge) dashed color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:calc(-1 * var(--hair))}
 .pe .page-card.pe-hole>.pe-thumb{visibility:hidden}          /* the place you lifted the page from keeps its number until the page lands somewhere */
 .pe .page-card.pe-landing{z-index:1;pointer-events:none}          /* the page you let go lands above the pages it passes */
 .pe-grid.pe-dragging .page-card{pointer-events:none;transition:none!important}
-.pe-drop{position:absolute;left:0;top:0;width:3px;border-radius:var(--r-mark);background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),0 0 10px var(--accent);opacity:0;pointer-events:none;will-change:transform;transition:opacity var(--ae-quick) linear}
+.pe-drop{position:absolute;left:0;top:0;width:var(--gap-snug);border-radius:var(--r-mark);background:var(--accent);box-shadow:0 0 0 var(--gap-snug) var(--accent-soft),0 0 var(--gap-card) var(--accent);opacity:0;pointer-events:none;will-change:transform;transition:opacity var(--ae-quick) linear}
 
 /* Crop and Adjust by hand: one page on a soft backdrop, page arrows under it */
 .pe-crop{display:none;flex:1 1 0;min-height:0;flex-direction:column}
@@ -2167,36 +2167,36 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-crop-pg{--wp:.5}
 #peOneOrig,.pe-wipe{display:none}
 .pe-win.wipe #peOneOrig{display:block;position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--wp)*100%) 0 0)}
-.pe-win.wipe .pe-wipe{display:block;position:absolute;top:0;bottom:0;left:calc(var(--wp)*100%);width:2px;margin-left:calc(-1 * var(--hair));background:var(--accent);cursor:ew-resize;touch-action:none}
-.pe-wipe::before{content:'';position:absolute;inset:0 calc(-14px/var(--z,1))}
-.pe-crop-pg .pe-wipe{width:calc(2px/var(--z,1))!important;margin-left:calc(-1 * var(--hair) / var(--z,1))!important}
+.pe-win.wipe .pe-wipe{display:block;position:absolute;top:0;bottom:0;left:calc(var(--wp)*100%);width:var(--gap-sub);margin-left:calc(-1 * var(--hair));background:var(--accent);cursor:ew-resize;touch-action:none}
+.pe-wipe::before{content:'';position:absolute;inset:0 calc(-1 * var(--icon-s)/var(--z,1))}
+.pe-crop-pg .pe-wipe{width:calc(var(--gap-sub)/var(--z,1))!important;margin-left:calc(-1 * var(--hair) / var(--z,1))!important}
 .pe-wipe::after{scale:calc(1/var(--z,1))}
-.pe-crop-pg .pe-crop-box{border-width:calc(1.5px/var(--z,1))}
+.pe-crop-pg .pe-crop-box{border-width:calc(var(--crop-edge)/var(--z,1))}
 .pe-crop-box .h{scale:calc(1/var(--z,1))}
-.pe-wipe::after{content:'';position:absolute;left:50%;top:var(--ky,50%);transition:top var(--kt,0s) cubic-bezier(.22,1,.36,1);width:var(--wipe-k);height:var(--wipe-k);margin:calc(-1 * var(--wipe-k) / 2) 0 0 calc(-1 * var(--wipe-k) / 2);border-radius:50%;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 7-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E") center/16px no-repeat;box-shadow:var(--wipe-shadow)}
-.pe-wipe:focus-visible{outline:none}.pe-wipe:focus-visible::after{outline:2px solid var(--paper);outline-offset:1px}
+.pe-wipe::after{content:'';position:absolute;left:50%;top:var(--ky,50%);transition:top var(--kt,0s) var(--ease-out);width:var(--wipe-k);height:var(--wipe-k);margin:calc(-1 * var(--wipe-k) / 2) 0 0 calc(-1 * var(--wipe-k) / 2);border-radius:50%;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 7-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E") center/var(--icon-m) no-repeat;box-shadow:var(--wipe-shadow)}
+.pe-wipe:focus-visible{outline:none}.pe-wipe:focus-visible::after{outline:var(--gap-sub) solid var(--paper);outline-offset:var(--hair)}
 .pe-side{position:absolute;z-index:3;left:0;top:0;padding:var(--gap-sub) var(--field-pad-x);border-radius:999px;background:var(--side-bg);color:var(--on-dark);font-size:var(--type-note);font-weight:600;--lh:1.5;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity var(--ae-ms) var(--ease-ui);will-change:transform,opacity}
 .pe-side.on{opacity:1}
 .pe-stage:has(.pe-crop-pg.loading) .pe-side,.pe-stage:has(.pe-crop-pg.loading) .pe-hint{opacity:0}
 /* what the page needs before its large view says anything: a quiet line at the top, so it is plain why the page looks unchanged */
-.pe-hint{position:absolute;z-index:3;left:50%;top:calc(var(--gap-head) + var(--gap-tight));max-width:calc(100% - 120px);transform:translate(-50%,-6px);padding:var(--hint-py) var(--gap-set);border-radius:999px;background:var(--hint-bg);color:var(--on-dark);font-size:var(--type-small);font-weight:600;--lh:1.4;text-align:center;pointer-events:none;opacity:0;transition:opacity var(--ae-ms) var(--ease-ui),transform var(--ae-move) var(--ease-out)}
-.pe-hint.on{opacity:1;transform:translate(-50%,0)}
+.pe-hint{position:absolute;z-index:3;left:50%;top:50%;max-width:calc(100% - 2 * var(--pe-edge));transform:translate(-50%,calc(-50% + var(--gap-tight)));padding:var(--hint-py) var(--gap-set);border-radius:999px;background:var(--hint-bg);color:var(--on-dark);font-size:var(--type-small);font-weight:600;--lh:1.4;text-align:center;pointer-events:none;opacity:0;transition:opacity var(--ae-ms) var(--ease-ui),transform var(--ae-move) var(--ease-out)}
+.pe-hint.on{opacity:1;transform:translate(-50%,-50%)}
 .pe-glass button.txt{width:auto;padding:0 var(--gap-card);font-size:var(--type-small);font-weight:600}
 /* a change on the open page: the old picture dims at once, and the new one sweeps in from the left behind a bright edge */
 .pe-crop-pg canvas{transition:opacity var(--ae-ms) var(--ease-ui)}
 .pe-crop-pg.busy canvas{opacity:.6;transition-duration:.14s}
 .pe-reveal{position:absolute;inset:0;clip-path:inset(0 100% 0 0)}
-.pe-edge{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(100% - 64px),color-mix(in srgb,var(--accent) 26%,transparent) calc(100% - 2px),var(--accent) calc(100% - 2px));transform:translateX(-100%);will-change:transform,opacity}
+.pe-edge{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(100% - 64px),color-mix(in srgb,var(--accent) 26%,transparent) calc(100% - var(--gap-sub)),var(--accent) calc(100% - var(--gap-sub)));transform:translateX(-100%);will-change:transform,opacity}
 @media (prefers-reduced-motion:reduce){.pe-hint{transition:opacity var(--ae-quick) linear}}
 .pe-win[data-mode="skew"] .pe-crop-box,.pe-win[data-mode="clean"] .pe-crop-box{display:none}
 /* the frame: the page outside it dims. In Auto it follows the margin slider; in Manually it grows corner brackets and edge bars you drag */
-.pe-crop-box{position:absolute;border:1.5px solid var(--accent);border-radius:var(--r-mark);box-shadow:0 0 0 9999px var(--crop-scrim);pointer-events:none;touch-action:none;transform-origin:0 0}
+.pe-crop-box{position:absolute;border:var(--crop-edge) solid var(--accent);border-radius:var(--r-mark);box-shadow:0 0 0 9999px var(--crop-scrim);pointer-events:none;touch-action:none;transform-origin:0 0}
 .pe-win.hand .pe-crop-box{pointer-events:auto}
 .pe-crop-box>i{position:absolute}
 .pe-crop-box>i[data-h=move]{inset:0;cursor:move}
-.pe-crop-box .h{--t:3.5px;width:22px;height:22px;border:0 solid var(--accent);opacity:0;transform:scale(.6);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press)}
+.pe-crop-box .h{--t:3.5px;width:var(--step-s);height:var(--step-s);border:0 solid var(--accent);opacity:0;transform:scale(.6);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press)}
 .pe-win.hand .pe-crop-box .h{opacity:1;transform:none}
-.pe-crop-box .h::after{content:'';position:absolute;inset:-10px}
+.pe-crop-box .h::after{content:'';position:absolute;inset:calc(-1 * var(--gap-card))}
 .pe-crop-box .nw{left:calc(-1 * var(--crop-edge));top:calc(-1 * var(--crop-edge));border-width:var(--t) 0 0 var(--t);cursor:nwse-resize;transform-origin:0 0}.pe-crop-box .ne{right:calc(-1 * var(--crop-edge));top:calc(-1 * var(--crop-edge));border-width:var(--t) var(--t) 0 0;cursor:nesw-resize;transform-origin:100% 0}
 .pe-crop-box .se{right:calc(-1 * var(--crop-edge));bottom:calc(-1 * var(--crop-edge));border-width:0 var(--t) var(--t) 0;cursor:nwse-resize;transform-origin:100% 100%}.pe-crop-box .sw{left:calc(-1 * var(--crop-edge));bottom:calc(-1 * var(--crop-edge));border-width:0 0 var(--t) var(--t);cursor:nesw-resize;transform-origin:0 100%}
 .pe-crop-box .n,.pe-crop-box .s{left:50%;width:var(--crop-grip);height:0;margin-left:calc(-1 * var(--crop-grip) / 2);border-top-width:var(--t);cursor:ns-resize}.pe-crop-box .n{top:calc(-1 * var(--crop-edge))}.pe-crop-box .s{bottom:calc(-1 * var(--crop-edge))}
@@ -2293,7 +2293,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 @container pedlg (max-width:512px){.pe-cards{grid-template-columns:minmax(0,1fr)}.pe-cards .ae-card>.pe-g{width:100%}.pe-cards .seg label{padding-inline:var(--gap-label)}}          /* Watermark's two cards stack once three choices side by side would no longer fit their words in half the width */
 @container pedlg (max-width:288px){.pe-bar{padding-right:var(--gap-label)}.pe-bar .pe-pages{width:calc(var(--h-s) * 2.6);margin:0 0 0 var(--gap-label);padding:0 var(--gap-head)}.pe-bar .btn.small{padding-left:var(--gap-head);padding-right:var(--gap-head)}.pe-bar .btn-group .vsep{margin:0 var(--gap-sub)}}
 
-.pe-lvl{position:absolute;left:var(--gap-tight);bottom:var(--gap-tight);max-width:calc(100% - 12px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--gap-sub) var(--tab-py);border-radius:999px;background:var(--accent);color:var(--on-dark);font-size:var(--scale-fs);font-weight:600;--lh:1.4;box-shadow:var(--chip-shadow);opacity:0;transform:translateY(4px) scale(.9);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press);pointer-events:none}
+.pe-lvl{position:absolute;left:var(--gap-tight);bottom:var(--gap-tight);max-width:calc(100% - 2 * var(--gap-tight));box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--gap-sub) var(--tab-py);border-radius:999px;background:var(--accent);color:var(--on-dark);font-size:var(--scale-fs);font-weight:600;--lh:1.4;box-shadow:var(--chip-shadow);opacity:0;transform:translateY(var(--ae-lift-sm)) scale(.9);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press);pointer-events:none}
 .pe-win[data-mode="dim"] .page-card.lvl .pe-lvl,.pe-win[data-mode="skew"] .page-card.lvl .pe-lvl,.pe-win[data-mode="clean"] .page-card.lvl .pe-lvl,.pe-win[data-mode="crop"] .page-card.shared:not(.off) .pe-lvl{opacity:1;transform:none}
 .pe-win[data-mode="crop"] .page-card.cropped .pe-lvl{opacity:1;transform:none}
 
@@ -2506,11 +2506,11 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-dimbox .h.n,.pe-dimbox .h.s{width:var(--hl);margin-left:calc(var(--hl)/-2)}
 .pe-dimbox .h.e,.pe-dimbox .h.w{height:var(--hl);margin-top:calc(var(--hl)/-2)}
 .pe-dimbox.sel .h{opacity:1;transform:none}
-.pe-crop-pg .pe-dimbox{border-width:calc(1.5px/var(--z,1))}
+.pe-crop-pg .pe-dimbox{border-width:calc(var(--crop-edge)/var(--z,1))}
 .pe-dimx{position:absolute;left:50%;top:50%;width:var(--dz);height:var(--dz);margin:calc(var(--dz)/-2) 0 0 calc(var(--dz)/-2);padding:0;border:0;border-radius:50%;background:var(--accent);color:var(--on-dark);display:grid;place-items:center;cursor:pointer;box-shadow:var(--chip-shadow);scale:calc(1/var(--z,1));transition:transform var(--t-press) var(--spring-press)}
 .pe-dimx svg{width:62%;height:62%}
 @media (hover:hover){.pe-dimx:hover{transform:scale(1.1)}}
-.pe-dimx:focus-visible{outline:2px solid var(--paper);outline-offset:1px}
+.pe-dimx:focus-visible{outline:var(--gap-sub) solid var(--paper);outline-offset:var(--hair)}
 .pe-win[data-mode="dim"] .pe-tools{z-index:3}          /* the Open button stays above the drawing layer */
 
 /* the start and end glide: no scroll bar flickers in while the axis is wider than the window */
