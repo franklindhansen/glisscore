@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.58
+
+Polish the PDF Editor large view: Original and Cleaned labels sit evenly on a phone, the Compare button hides when there is nothing to compare, and page hints center on the page.
+
 ## 1.2.57
 
 Erase now lives inside Clean in the PDF Editor, and erasing and cleaning work in either order.
