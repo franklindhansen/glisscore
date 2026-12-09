@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+Erase now lives inside Clean in the PDF Editor, where cleaning and erasing work in either order, alongside a cleaner large view with centered page hints and a Compare toggle that hides when nothing has changed. System layout, resized page padding, and turning page backs now match each page's own paper color, PDF Editor edits carry into System layout, and system finding handles tilted, bowed, and faded scans with an option to show system labels. You can also join several audio files into one recording with draggable part edges, and exported videos keep the right pitch and speed with high-sample-rate audio.
+
 ## 1.2.58
 
 Polish the PDF Editor large view: Original and Cleaned labels sit evenly on a phone, the Compare button hides when there is nothing to compare, and page hints center on the page.
