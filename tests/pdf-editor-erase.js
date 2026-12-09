@@ -44,7 +44,7 @@ const PW = 595, PH = 842, MARK = { x: 250, y: 300, w: 36, h: 14 };          // f
   ok('Clean large view opens with Original wipe on and Eraser button off', await p.evaluate(() => !document.querySelector('#peErBtn').hidden && !document.querySelector('#peErDiv').hidden && document.querySelector('#peErBtn').getAttribute('aria-pressed') === 'false' && document.querySelector('#peWin').classList.contains('wipe') && document.querySelector('#peErLayer').hidden));
   // Order 1: Erase first, then Clean
   await p.click('#peErBtn'); await wait(200);
-  ok('turning Eraser on pauses Original wipe and shows the brush layer', await p.evaluate(() => PE.erOn && document.querySelector('#peErBtn').getAttribute('aria-pressed') === 'true' && !document.querySelector('#peWin').classList.contains('wipe') && !document.querySelector('#peErLayer').hidden && !document.querySelector('#peOneCmp').disabled && document.querySelector('#peOneCmp').getAttribute('aria-pressed') === 'false'));
+  ok('turning Eraser on pauses Original wipe and shows the brush layer', await p.evaluate(() => PE.erOn && document.querySelector('#peErBtn').getAttribute('aria-pressed') === 'true' && !document.querySelector('#peWin').classList.contains('wipe') && !document.querySelector('#peErLayer').hidden && getComputedStyle(document.querySelector('#peOneCmp')).visibility === 'hidden'));
   const q0 = await brushMark(); await wait(150);
   ok('the mark is gone as soon as the pointer lifts', q0.n > 100 && await p.evaluate(() => red(document.querySelector('#peCropCv')).n === 0));
   await wait(1500);

@@ -594,10 +594,10 @@ function peOneRefresh() {
   const sl = d.slots[PE.one], pos = ids.indexOf(PE.one) + 1, tilt = peTilted(sl), cmp = $('#peOneCmp');
   $('#peCropName').textContent = peOf(pos, ids.length); $('#peCropName').setAttribute('aria-label', 'Page ' + pos + ' of ' + ids.length); $('#peCropPrev').disabled = pos <= 1; $('#peCropNext').disabled = pos >= ids.length;
   const cl = PE.mode === 'clean', can = cl ? !!(PE.cl.bg || PE.cl.sp) : tilt; if (!cl) PE.erOn = false;
-  const er = cl && !!PE.erOn;
+  const er = cl && !!PE.erOn, showCmp = (PE.mode === 'skew' && tilt || cl && can) && !er, crop = PE.mode === 'crop';
   $('#peErBtn').hidden = $('#peErDiv').hidden = !cl; $('#peErBtn').setAttribute('aria-pressed', String(er));
-  cmp.disabled = !can; cmp.setAttribute('aria-pressed', String(can && PE.orig && !er)); cmp.title = can ? '' : cl ? 'Nothing is chosen to clean' : 'This page has not been leveled';
-  const showCmp = (PE.mode === 'skew' && tilt || cl && can) && !er, crop = PE.mode === 'crop';
+  win.classList.toggle('can-cmp', showCmp);
+  cmp.disabled = !showCmp; cmp.setAttribute('aria-pressed', String(showCmp && PE.orig)); cmp.title = '';
   win.classList.toggle('wipe', showCmp && PE.orig); $('#peSideA').textContent = tx('pe.view.orig'); $('#peSideB').textContent = tx(cl ? 'pe.view.cleaned' : 'pe.view.leveled');
   PE.sides = { a: showCmp && PE.orig, b: showCmp };          // beside the line both say what is shown; with the original switched off, one label names the page you see
   const hint = crop ? '' : cl && !can ? tx('pe.view.noclean') : PE.mode === 'skew' && !tilt ? (PE.skewSeen.get(PE.one) === peSkewKey(sl) ? tx('pe.skew.none').replace(/\.$/, '') : tx('pe.view.notleveled')) : '', hb = $('#peOneHint');
@@ -636,7 +636,7 @@ function peSideLayout(smooth) {
   const sd = PE.sides || { a: false, b: false }, line = clamp(L + (PE.wipe || 0.5) * pw * z.z, vl, vr), y = Math.max(vt, 0) + 8;
   const put = (el, on, x) => { const t = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)'; if (el.style.transform !== t) { el.style.transition = smooth && !reducedMotion() ? 'opacity .25s var(--ease-ui),transform .34s cubic-bezier(.22,1,.36,1)' : 'opacity .25s var(--ease-ui)'; el.style.transform = t; } el.classList.toggle('on', on); };
   const a = $('#peSideA'), b = $('#peSideB'), wa = PE_SIDE_W[a.textContent] || (PE_SIDE_W[a.textContent] = a.offsetWidth), wb = PE_SIDE_W[b.textContent] || (PE_SIDE_W[b.textContent] = b.offsetWidth);
-  const wipe = $('#peWin').classList.contains('wipe'), ax = Math.max(vl + 8, y < 52 ? 56 : 0), okA = sd.a && (!wipe || line - ax >= wa + 10), bx = vr - 8 - wb, okB = sd.b && (!wipe || bx - line >= 10);
+  const wipe = $('#peWin').classList.contains('wipe'), inset = Math.max(8, y < 52 ? 56 - vl : 0), ax = vl + inset, okA = sd.a && (!wipe || line - ax >= wa + 10), bx = vr - (sd.a ? inset : 8) - wb, okB = sd.b && (!wipe || bx - line >= 10);
   put(a, okA, ax); put(b, okB, bx);
 }
 /* when a page is leveled (or put back) its music moves a little on the page: a crop it already has is moved by the same amount and keeps its size */

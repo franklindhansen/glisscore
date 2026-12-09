@@ -59,5 +59,11 @@ async function makePdf() {
   await p.evaluate(() => { PE.one = null; peState(); peTool('clean'); }); await p.waitForTimeout(300);
   await p.evaluate(() => { PE.one = PE.d.order[0]; peState(); }); await p.waitForTimeout(900);
   ok('Clean has no such line', await p.evaluate(() => !document.querySelector('#peOneHint').classList.contains('on')));
+  // phone: Original and Cleaned pills are inset symmetrically from the page's left and right edges while clearing the back button
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(300);
+  v = await view();
+  const bk = await p.evaluate(() => document.querySelector('#peOneBack').getBoundingClientRect());
+  ok('On phone both labels keep the same inset from the page edges and clear the back button', v.a.on && v.bb.on && Math.abs((v.a.l - v.pg.l) - (v.pg.r - v.bb.r)) < 2 && (v.a.l >= bk.right || v.a.t >= bk.bottom), JSON.stringify({ insetL: v.a.l - v.pg.l, insetR: v.pg.r - v.bb.r, aL: v.a.l, bkR: bk.right, aT: v.a.t, bkB: bk.bottom }));
+  await p.setViewportSize({ width: 1300, height: 900 }); await p.waitForTimeout(300);
   ok('No script errors', errs.length === 0, errs.join(' | ')); await b.close();
 })();
