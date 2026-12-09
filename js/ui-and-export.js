@@ -49,8 +49,9 @@ const audioFmt = n => { const m = /\.([A-Za-z0-9]{1,5})$/.exec(n || ''); return 
 function btnHold(b, texts, peers) {
   if (!b || !b.offsetParent) return; const group = (peers || [b]).filter(x => x && x.offsetParent), key = texts.join('|') + '|' + getComputedStyle(b).font + '|' + group.length; if (b.dataset.hold === key) return;
   let w = 0; group.forEach(x => {
-    const t0 = x.textContent, was = x.classList.contains('loading'); x.style.minWidth = ''; x.classList.add('loading');
-    texts.forEach(t => { x.textContent = t; w = Math.max(w, x.offsetWidth); }); x.textContent = t0; if (!was) x.classList.remove('loading');
+    const sp = x.querySelector('svg') ? x.querySelector('span') : null, host = sp || x;
+    const t0 = host.textContent, was = x.classList.contains('loading'); x.style.minWidth = ''; x.classList.add('loading');
+    texts.forEach(t => { host.textContent = t; w = Math.max(w, x.offsetWidth); }); host.textContent = t0; if (!was) x.classList.remove('loading');
   });
   group.forEach(x => { x.style.minWidth = w + 'px'; x.dataset.hold = key; });
   // a width measured before the web font arrives is the fallback's, so measure again once the fonts are in (one wait per button)
@@ -81,9 +82,18 @@ function setChips() {
   const settled = k => setChips.holding && setChips.holding[k] ? ' settle' : '';          // a chip that replaces its loading twin does not rise in again, it settles
   if (!S.pdf && busyMsg && busyKind === 'pdf') { h += holder('pdf', busyName); seenNow.pdf = busyName; }
   if (S.pdf) {
-    const used = S.pdf.keep.length, edited = !recipeIsSimple(recipeOf()) || used < S.pdf.n, meta = 'PDF';          // the file's format, as the audio chip says its own; no page count (what was removed or changed is the dot's to say)
+    const files = S.pdf.files || [], many = files.length > 1;
+    let fi = 0;
+    if (many && S.spreads && S.spreads.length) {
+      const st = frameState(S.time), sp = S.spreads[st.spread], pg = sp && (sp[0] >= 0 ? sp[0] : sp[1] >= 0 ? sp[1] : -1);
+      if (pg >= 0) { const sl = S.pdf.slots[sysPage(pg)], hit = sl && pdfFileOf(sl.src, files); if (hit) fi = hit.index; }
+    }
+    const fName = many ? files[fi].name : S.pdf.name;
+    const used = S.pdf.keep.length, edited = !recipeIsSimple(recipeOf()) || used < S.pdf.n, meta = many ? peOf(fi + 1, files.length) : 'PDF';
+    const aria = many ? esc(fName) + ', ' + files.length + ' PDFs' + (edited ? ', edited' : '') + '. Open the PDF Batch Editor' : esc(S.pdf.name) + ', ' + meta + (edited ? ', edited' : '') + '. Open the PDF Editor';
+    const title = many ? esc(fName) + ' (' + peOf(fi + 1, files.length) + '). Click to open the PDF Batch Editor.' : esc(S.pdf.name) + '. Click to open the PDF Editor.';
     h += '<div class="chip' + fresh('pdf', S.pdf.name) + settled('pdf') + '" data-k="pdf"><button class="chip-icon" type="button" data-remove="pdf" aria-label="Remove score" title="Remove score"><span class="ic">' + svgIcon.pdf + '</span><span class="x">' + xIcon + '</span></button>'
-      + '<button class="chip-main" type="button" data-pages title="' + esc(S.pdf.name) + '. Click to open the PDF Editor." aria-label="' + esc(S.pdf.name) + ', ' + meta + (edited ? ', edited' : '') + '. Open the PDF Editor"><span class="chip-label"><span class="chip-name">' + esc(fileBase(S.pdf.name)) + '</span><small class="chip-meta">' + meta + '</small></span>' + (edited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
+      + '<button class="chip-main" type="button" data-pages title="' + title + '" aria-label="' + aria + '"><span class="chip-label"><span class="chip-name">' + esc(fileBase(fName)) + '</span><small class="chip-meta">' + meta + '</small></span>' + (edited ? chipDot : '') + '<span class="chip-edit" aria-hidden="true">' + editIcon + '</span></button></div>';
   }
   if (!S.audio && busyMsg && busyKind === 'audio' && S.pdf) { h += holder('audio', busyName); seenNow.audio = busyName; }          // with no score the progress is on the Open audio button instead, and the chip appears when the sound is ready
   if (S.audio) {

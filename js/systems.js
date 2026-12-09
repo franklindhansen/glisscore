@@ -434,7 +434,7 @@ function sysEntries(page) { const r = SYS.byPage.get(page), n = r && r.systems.l
 function sysBoxes(page) { const r = SYS.byPage.get(page); return r && r.systems.length ? r.systems : [null]; }
 /* the pages not yet measured are found in the background; the timeline follows when they are all in */
 function sysKick() {
-  if (!S.pdf) return; sysFresh();
+  if (!S.pdf || !$('#pdfDlg').hidden) return; sysFresh();
   const pages = [...new Set(S.pdf.keep)], left = pages.filter(i => !SYS.byPage.has(i)).length;
   if (!left) { if (SYS.prog) sysProg(null); return; }
   if (SYS.prog && SYS.job) return;
@@ -605,7 +605,32 @@ const SYS = {
 /* what a page's systems depend on: the edits that change its picture (Crop, Re-kilter, tilt correction, turning, Erase) */
 const sysGeo = sl => [sl.src, sl.rot || 0, sl.crop ? sl.crop.join(',') : '', sl.skew || 0, sl.vskew || 0, sl.warp || 0, sl.half || ''].concat(erKey(sl) || []).join('|');          // strokes only when there are some, so saved work without any is not found again
 /* what a page's picture in System depends on: the same, plus the edits that change only how it looks (Clean, Dim, the watermark), which never move its systems */
-const sysLook = sl => [sysGeo(sl), sl.bg || 0, sl.sp || 0, dimKey(sl), S.pdf.wm && S.pdf.wm.on && !sl.nw ? JSON.stringify(S.pdf.wm) : ''].join('|');
+const sysLook = sl => [sysGeo(sl), sl.bg || 0, sl.sp || 0, dimKey(sl), wmForSlot(S.pdf.wm, sl) ? JSON.stringify(S.pdf.wm) : ''].join('|');
+/* On-demand music detection for Watermark "Music only": renders at SYS_W with slotGeo(sl), runs through SYS.run(), caches in PDF_MUSIC, and backfills SYS.byPage */
+async function detectSlotMusic(sl, slotIdx, lane = 0) {
+  const hit = slotHasMusic(sl); if (hit !== null) return hit;
+  if (!S.pdf || !S.pdf.doc) return false;
+  const gen = S.pdf.gen || 0, geo = sysGeo(sl), key = pdfMusicKey(sl), lab = !!S.set.systemLabels;
+  const draw = async () => {
+    const w = SYS_W, h = Math.max(8, Math.round(w / await sysShape(sl)));
+    const cv = await renderPdfPage(S.pdf.doc, sl.src, w, h, sl.rot || 0, null, slotGeo(sl));
+    const px = cv.getContext('2d').getImageData(0, 0, w, h).data;
+    cv.width = cv.height = 0;
+    return { w, h, rgba: px.buffer };
+  };
+  const sc = await draw();
+  if (!S.pdf || (S.pdf.gen || 0) !== gen) return false;
+  const m = await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab, again: async () => (await draw()).rgba }, lane);
+  if (!m || !S.pdf || (S.pdf.gen || 0) !== gen) return false;
+  const has = !m.bare && !!(m.systems && m.systems.length > 0);
+  PDF_MUSIC.set(key, has);
+  if (slotIdx != null && S.pdf.slots && S.pdf.slots[slotIdx] && sysGeo(S.pdf.slots[slotIdx]) === geo && !SYS.hand.has(slotIdx) && !SYS.byPage.has(slotIdx)) {
+    const r = m.bare ? { systems: [], tilt: 0, staves: 0, geo, lab, full: true } : { systems: m.systems, tilt: m.tilt || 0, staves: m.staves, geo, lab, full: !m.systems.length };
+    if (m.stv && m.stv.length) r.stv = m.stv;
+    SYS.byPage.set(slotIdx, r);
+  }
+  return has;
+}
 /* A page edited since its systems were found is found again and loses its hand marks; the toast names it. Untouched pages keep theirs. */
 function sysSync() {
   if (!S.pdf) return; const named = []; let gone = false;
@@ -649,7 +674,7 @@ function sysErClean(a) {
 }
 /* only values this site understands; null when nothing usable */
 function sysListClean(list, n) {
-  if (!Array.isArray(list) || list.length > 500) return null; const out = [], f = v => Number.isFinite(v) && v >= 0 && v <= 1;
+  if (!Array.isArray(list) || list.length > 10000) return null; const out = [], f = v => Number.isFinite(v) && v >= 0 && v <= 1;
   const boxes = a => { const s = []; for (const b of Array.isArray(a) ? a.slice(0, 100) : []) { if (!Array.isArray(b) || b.length < 4 || b.length > 6 || !b.slice(0, 4).every(f) || b[1] - b[0] < 0.01 || b[3] - b[2] <= 0) continue; const o = { top: b[0], bottom: b[1], left: b[2], right: b[3] }; if (b[4] === 1) o.hx = true; const er = sysErClean(b[5]); if (er) o.er = er; s.push(o); } return s; };
   for (const e of list) {
     if (!e || !Number.isInteger(e.p) || e.p < 1 || e.p > n || !Array.isArray(e.s) || e.s.length > 100) continue;
@@ -1017,7 +1042,7 @@ async function sysPageDraw(idx, s) {
   const dk = sl.src + '|' + Math.round(s);
   if (SYS_DRAWING.has(dk)) return SYS_DRAWING.get(dk);
   const job = (async () => {
-    const pa = S.pdf.aspect, wm = S.pdf.wm && S.pdf.wm.on && !sl.nw ? Object.assign({}, S.pdf.wm) : null;          // the page as the other layouts draw it: the PDF Editor's edits and the watermark
+    const pa = S.pdf.aspect, wm = wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null;          // the page as the other layouts draw it: the PDF Editor's edits and the watermark
     const W = Math.max(2, Math.round(pa * s)), cv = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));          // as wide as the score's page shape, in the page's own shape, as the finder read it
     const ent = { cv, s, geo, gen, paper: new Map() };
     if (S.pdf.gen === gen && sysLook(S.pdf.slots[idx] || sl) === geo) {

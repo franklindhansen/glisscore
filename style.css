@@ -2001,6 +2001,29 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .pe-tab:not(:disabled):active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){.pe-tab:not(:disabled):active{transform:none}}
+.pe-tab[hidden]{display:none}
+.pe-fix-list{display:flex;flex-direction:column;gap:var(--gap-sub)}
+.pe-tab-row{position:relative;display:flex;align-items:center}
+.pe-tab-row .pe-tab{flex:1 1 auto;min-width:0}
+#pdfDlg.batch .pe-tab-row .pe-tab{padding-right:calc(var(--step-s) + var(--gap-head))}
+.pe-grip{position:absolute;right:var(--gap-label);z-index:2;display:grid;place-items:center;width:var(--step-s);height:var(--step-s);padding:0;border:0;border-radius:var(--r-sm);background:none;color:var(--muted);cursor:grab;touch-action:none;transition:color var(--ae-quick) var(--ease-color),background-color var(--ae-quick) var(--ease-color)}
+.pe-grip[hidden]{display:none}
+.pe-grip svg{width:var(--icon-s);height:var(--icon-s);fill:currentColor;stroke:none}
+@media (hover:hover){.pe-grip:hover{color:var(--ink);background:var(--hover-soft)}}
+.pe-grip:active{cursor:grabbing}
+.pe-grip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pe-tab-row.dragging{z-index:3;opacity:var(--inactive)}
+.pe-head-acts{margin-left:auto;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--gap-head)}
+.pe-head-acts .ed-tools{margin-left:0}
+.pe-title-row{position:relative;display:flex;align-items:center;gap:var(--gap-head)}
+.ed-head .pg-back{align-self:stretch;padding:0 var(--gap-label) 0 var(--gap-sub);margin:0 0 0 calc(-1 * var(--gap-sub));border:0;gap:0;flex:none}
+.ed-head .pg-back[hidden]{display:none}
+#pdfTitle>span{display:inline-block;white-space:pre}
+#pdfTitle>span[hidden]{display:none}
+.pe-title-ghost{position:absolute;left:0;top:0;pointer-events:none;white-space:pre;margin:0}
+.dlg.editor.pe{position:relative}
+.pe-dropveil{position:absolute;inset:0;z-index:12;display:grid;place-items:center;border-radius:var(--r-win);background:var(--veil);opacity:0;pointer-events:none;transition:opacity var(--ae-quick) var(--ease-ui)}
+.dlg.editor.pe.pe-dropping .pe-dropveil{opacity:1}
 .pe-sel{position:absolute;left:0;top:0;z-index:0;width:0;height:0;border:1px solid var(--accent);border-radius:var(--r-ctl);background:var(--accent-soft);pointer-events:none;opacity:0;will-change:transform;transition:transform var(--t-press) var(--spring-press),width var(--ae-move) var(--spring-press),height var(--ae-move) var(--spring-press),opacity var(--ae-ms) var(--ease-ui)}
 
 /* the window */
@@ -2219,7 +2242,29 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-bar .pe-pages:disabled{opacity:var(--inactive);cursor:not-allowed}
 .pe-bar .btn:disabled{color:var(--muted);opacity:var(--inactive)}
 .pe-bar .btn-group[hidden]{display:none}
-.pe-win.one .pe-bar,.pe-win[data-mode="resize"] .pe-bar{display:none}
+.pe-win.one .pe-bar,#pdfDlg:not(.batch) .pe-win[data-mode="resize"] .pe-bar,#pdfDlg:not(.batch) .pe-win[data-mode="protect"] .pe-bar{display:none}
+.pe-chain{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption);color:var(--muted)}
+.pe-chain b{font-weight:600;color:var(--ink)}
+.pe-count:not([hidden])+.pe-chain{margin-left:var(--gap-field)}
+.pe-chain[hidden],.pe-batch-meta[hidden],.pe-count[hidden]{display:none}
+.pe-batch-meta{flex:none;margin-left:auto;font-size:var(--type-body);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stack-top{position:relative;width:100%;transition:transform var(--t-hover) var(--spring-hover)}
+.pe-stack-sheet{position:absolute;inset:0;border-radius:var(--r-paper);background:var(--paper);box-shadow:var(--page-shadow);pointer-events:none}
+.pe-stack-sheet.s1{transform:translate(var(--gap-snug),var(--gap-snug))}
+.pe-stack-sheet.s2{transform:translate(var(--gap-tight),var(--gap-tight))}
+.stack-top canvas{position:relative;z-index:1}
+@media (hover:hover){
+  .pe .page-card.pe-stack:not(.na):not(.pe-hole):hover canvas{transform:none}
+  .pe .page-card.pe-stack:not(.na):not(.pe-hole):hover .stack-top{transform:translateY(calc(-1 * var(--gap-sub)))}
+  .pe .page-card.pe-stack:not(.na):not(.pe-hole):hover .stack-top canvas{box-shadow:var(--page-shadow-hover)}
+}
+.pe .page-card.pe-sel-card{background:var(--accent-soft);outline:var(--crop-edge) solid var(--accent);outline-offset:calc(-1 * var(--crop-edge))}
+.pe-stack-pill{position:absolute;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);padding:var(--gap-snug) var(--gap-head);border-radius:999px;background:var(--pill-bg);color:var(--pill-ink);font-size:var(--scale-fs);font-weight:600;--lh:1.3;white-space:nowrap;pointer-events:none;box-shadow:var(--chip-shadow)}
+.pe-stack-pill.done{background:var(--ok-ink);color:var(--on-dark)}
+.pe-stack-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-note);font-weight:500;color:var(--ink)}
+.pe-stack-pgs{flex:none;font-size:var(--scale-fs);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pe-foot.stack{justify-content:space-between;gap:var(--gap-label);padding-inline:var(--gap-sub)}
+.pe-ghost-cnt{position:absolute;top:var(--gap-head);right:var(--gap-head);z-index:3;min-width:var(--step-s);height:var(--step-s);padding:0 var(--gap-tight);border-radius:999px;display:grid;place-items:center;background:var(--accent);color:var(--on-dark);font-size:var(--type-note);font-weight:600;font-variant-numeric:tabular-nums;box-shadow:var(--chip-shadow)}
 
 .pe-nav .icon-btn:disabled{opacity:var(--inactive)}
 @media (prefers-reduced-motion:reduce){.pe-crop-box .h,.pe-sel,.pe-crop-box,.pe-tools,.pe-thumb,.pe .page-card .tick,.pe-check{transition:none}}
@@ -2231,10 +2276,32 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 
 
 /* Watermark: two windows side by side, as the Audio Editor's tools are laid out */
+.pe-card-text{container:wmcard/inline-size}
 .pe-card-text .pe-text input[type=text]{flex:1 1 0;width:auto;min-width:0}
+.pe-wm-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:var(--gap-field);min-width:0}
+.pe-wm-row .field{margin-bottom:0;min-width:0}
+.pe-wm-row .pe-sw{height:var(--sw-h);justify-content:space-between;min-width:0;white-space:nowrap}
+@container wmcard (max-width:244px){.pe-wm-row{grid-template-columns:minmax(0,1fr);gap:var(--gap-set)}}
+.pe-cards[hidden],.pe-batch-cards[hidden]{display:none}
+.pe-batch-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-card);padding:var(--gap-set) var(--ae-side)}
+.pe-batch-cards .ae-card{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:var(--gap-set);min-width:0}
+.pe-batch-cards .seg{height:var(--h-s)}
+.pe-batch-cards .seg label{display:flex;align-items:center;justify-content:center;padding:0 var(--gap-head);white-space:nowrap}
+.pe-batch-cards input[type=text],.pe-batch-cards select{width:100%;height:var(--h-s);padding-block:0}
+.pe-batch-cards .pe-g{align-items:stretch}
+.pe-card-prot-perm{container:protcard/inline-size}
+.pe-card-prot-perm.dim{opacity:var(--inactive);pointer-events:none}
+.pe-prot-pws{display:flex;flex-direction:column;gap:var(--gap-set);min-width:0}
+.pe-prot-pws .pe-g[hidden]{display:none}
+.pe-prot-pws .pw-line input{height:var(--h-s);font-size:var(--type-body)}
+.pe-prot-pws .pw-eye{height:var(--h-s)}
+.pe-card-prot-perm select{width:100%;height:var(--h-s);padding-block:0}
+.pe-prot-sws{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-field);min-width:0}
+.pe-prot-sws .pe-sw{justify-content:space-between;min-width:0;white-space:nowrap}
+@container protcard (max-width:320px){.pe-prot-sws{grid-template-columns:minmax(0,1fr);gap:var(--gap-set)}}
 .pe-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-card);padding:var(--gap-set) var(--ae-side)}
 .pe-cards .ae-card{display:flex;align-items:center;gap:var(--gap-head);min-width:0}
-.pe-cards .pe-card-text,.pe-cards .pe-card-dir{flex-direction:column;align-items:stretch;justify-content:space-between;gap:var(--gap-set)}          /* two settings per card, each a name over its control: the first name sits on the card's top padding and the last control on its bottom, so both cards are balanced and their rows line up */
+.pe-cards .pe-card-text,.pe-cards .pe-card-dir,.pe-protcards .ae-card{flex-direction:column;align-items:stretch;justify-content:space-between;gap:var(--gap-set)}
 .pe-cards .pe-g,.pe-card-dir .pe-dir{align-items:stretch}
 .pe-cards .pe-card-set{flex-direction:column;align-items:stretch;justify-content:center}          /* Clean, Crop, and Arrange: one setting per card, its name over its control, the control as wide as the card, so the two cards match */
 .pe-card-set .seg label{white-space:nowrap}
@@ -2290,7 +2357,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 @container pedlg (max-width:488px){
   #pdfDlg .pe-sub,#pdfDlg .ed-lead{display:none}
   #pdfDlg .pe-phead:not(:has(.pe-status:not([hidden]))):not(:has(.pe-acts>.btn:not([hidden]))),#pdfDlg .pe-phead:not(:has(.pe-status:not([hidden]))):not(:has(.pe-acts>.btn:not([hidden])))+.ae-rule{display:none}}          /* with its line and its button gone, a head with nothing left in it goes too */          /* as in the Audio Editor at this width: a tool's one-line description and the window's subtitle give way (a warning stays) */
-@container pedlg (max-width:512px){.pe-cards{grid-template-columns:minmax(0,1fr)}.pe-cards .ae-card>.pe-g{width:100%}.pe-cards .seg label{padding-inline:var(--gap-label)}}          /* Watermark's two cards stack once three choices side by side would no longer fit their words in half the width */
+@container pedlg (max-width:512px){.pe-cards,.pe-batch-cards{grid-template-columns:minmax(0,1fr)}.pe-cards .ae-card>.pe-g,.pe-batch-cards .ae-card>.pe-g{width:100%}.pe-cards .seg label,.pe-batch-cards .seg label{padding-inline:var(--gap-label)}}          /* Watermark's two cards stack once three choices side by side would no longer fit their words in half the width */
 @container pedlg (max-width:288px){.pe-bar{padding-right:var(--gap-label)}.pe-bar .pe-pages{width:calc(var(--h-s) * 2.6);margin:0 0 0 var(--gap-label);padding:0 var(--gap-head)}.pe-bar .btn.small{padding-left:var(--gap-head);padding-right:var(--gap-head)}.pe-bar .btn-group .vsep{margin:0 var(--gap-sub)}}
 
 .pe-lvl{position:absolute;left:var(--gap-tight);bottom:var(--gap-tight);max-width:calc(100% - 2 * var(--gap-tight));box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--gap-sub) var(--tab-py);border-radius:999px;background:var(--accent);color:var(--on-dark);font-size:var(--scale-fs);font-weight:600;--lh:1.4;box-shadow:var(--chip-shadow);opacity:0;transform:translateY(var(--ae-lift-sm)) scale(.9);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press);pointer-events:none}
@@ -2670,7 +2737,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 #audioDlg .sl-in:has(>.tick)+.sl-ends{margin-top:calc(var(--scale-gap-thumb) - var(--gap-sub) - var(--tick-h))}          /* a tick row sits between the thumb and the numbers: the numbers still start --scale-gap-thumb under the thumb */
 #audioDlg .ae-card :is(output:not(.lv-big),.bm-val,.head-note){font-size:var(--value-fs)}
 #audioDlg .ae-card output:not(.lv-big){font-weight:400}
-#audioDlg :is(.dim,.none) :is(.dim,.none,input[type=range]:disabled,input.switch:disabled,.btn:disabled,.btn[disabled],.icon-btn[disabled]){opacity:1}          /* inside something already dimmed, a dimmed part is not dimmed again (no stacking: one level, --inactive) */          /* every value readout is regular weight, wherever it sits (a label row inherits the label's weight otherwise) */
+:is(#audioDlg,#pdfDlg) :is(.dim,.none) :is(.dim,.none,input[type=range]:disabled,input.switch:disabled,.btn:disabled,.btn[disabled],.icon-btn[disabled],select:disabled,.seg:has(input:disabled)){opacity:1}          /* inside something already dimmed, a dimmed part is not dimmed again (no stacking: one level, --inactive) */          /* every value readout is regular weight, wherever it sits (a label row inherits the label's weight otherwise) */
 #audioDlg .sl-in:not(:has(>.sl-end:not(.tick))){grid-template-columns:minmax(0,1fr);column-gap:0}          /* a slider row with no words beside its track is just the track, no empty column or gap */
 #audioDlg .sl-in:not(:has(>.sl-end:not(.tick)))>input{grid-column:1}
 #audioDlg .sl-in:not(:has(>.sl-end:not(.tick)))>.sl-end.tick{grid-column:1}

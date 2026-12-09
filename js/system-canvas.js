@@ -232,7 +232,7 @@ function selNeed(idx, hpx) {
   if (SEL.bmpIdx === idx && SEL.bmpGen === gen && SEL.bmpLook === look && SEL.bmpH >= hpx) return;
   if (SEL.want === want) return; SEL.want = want;
   (async () => {          // the page as the video shows it, the PDF Editor's edits and all, in its own shape (as the finder read it)
-    const W = Math.max(2, Math.round(S.pdf.aspect * hpx)), wm = S.pdf.wm && S.pdf.wm.on && !sl.nw ? Object.assign({}, S.pdf.wm) : null;
+    const W = Math.max(2, Math.round(S.pdf.aspect * hpx)), wm = wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null;
     const c = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));
     if (SEL.want !== want) return;
     SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.bmpLook = look; SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();

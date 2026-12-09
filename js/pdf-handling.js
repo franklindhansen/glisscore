@@ -47,10 +47,14 @@ function rebuildSpreads(forceSpace, noHistory) {
   S.manualDur = Math.max(S.manualDur || 0, 20, S.spreads.length * 8);
   if (forceSpace || S.spreads.length !== before || S.turns.length !== Math.max(0, S.spreads.length - 1)) {
     if (!forceSpace && sysOn() && SYS.hold) sysHoldApply();          // pages found again after an edit: the placed turns stay with their stops
-    else {
+    else if (!forceSpace && old.edited && S.spreads.length >= 2) {
+      if (S.history && !noHistory) { S.history.push(old); S.redo = []; updateHistoryButtons(); }
+      SYS.hold = null; adoptPriorTurns(old, false);
+    } else {
       if (old.edited && S.history && !noHistory) { S.history.push(old); S.redo = []; updateHistoryButtons(); }
       SYS.hold = null; autoSpace(false);
     }
+    if (S.audio && S.spreads.length > 1 && (S.spreads.length - 1) * turnGap() > vEnd() - S.vStart) toast(tx('pe.turns.overflow'), 'long');
   }
   afterStructureChange();
 }
@@ -297,7 +301,12 @@ function histPanel(c) {
 /* what a step in the PDF Editor did, from the pages before and after */
 function peStepLabel(a, b) {
   const parts = [], na = a.slots.length, nb = b.slots.length;
-  if (nb > na) { const halves = b.slots.slice(na).filter(s => s.half).length; parts.push(halves ? 'Split ' + peN(halves, 'spread', 'spreads') : 'Inserted ' + peN(nb - na)); }
+  if (a.fileOrder && b.fileOrder && a.fileOrder.join() !== b.fileOrder.join()) {
+    if (b.fileOrder.length > a.fileOrder.length) parts.push('Added ' + peN(b.fileOrder.length - a.fileOrder.length, 'file', 'files'));
+    else if (b.fileOrder.length < a.fileOrder.length) parts.push('Removed ' + peN(a.fileOrder.length - b.fileOrder.length, 'file', 'files'));
+    else if (b.batchSort && b.batchSort !== 'manual' && b.batchSort !== a.batchSort) parts.push('Sorted files');
+    else parts.push('Moved files');
+  } else if (nb > na) { const halves = b.slots.slice(na).filter(s => s.half).length; parts.push(halves ? 'Split ' + peN(halves, 'spread', 'spreads') : 'Inserted ' + peN(nb - na)); }
   else {
     const cnt = (f, g) => { let n = 0; for (let i = 0; i < nb; i++) if (a.slots[i] && f(a.slots[i], b.slots[i])) n++; return n; }, z = v => v || 0;
     const out = cnt((x, y) => !x.x && y.x), back = cnt((x, y) => x.x && !y.x); if (out) parts.push('Left out ' + peN(out)); if (back) parts.push('Put back ' + peN(back));
@@ -311,8 +320,12 @@ function peStepLabel(a, b) {
     const cl = cnt((x, y) => z(x.bg) !== z(y.bg) || z(x.sp) !== z(y.sp)); if (cl) parts.push(cnt((x, y) => y.bg || y.sp) ? 'Clean' : 'Clean reverted');
     if (cnt((x, y) => !!x.c !== !!y.c || !!x.nw !== !!y.nw)) parts.push('Page options');
   }
+  if (a.fixOrder && b.fixOrder && a.fixOrder.join() !== b.fixOrder.join()) parts.push('Reordered tools');
   if (JSON.stringify(a.size || 0) !== JSON.stringify(b.size || 0)) parts.push('Re-size');
   if (JSON.stringify(a.wm) !== JSON.stringify(b.wm)) parts.push(!!a.wm.on !== !!b.wm.on ? (b.wm.on ? 'Watermark on' : 'Watermark off') : 'Watermark');
+  if (a.protect && b.protect && (!!a.protect.on !== !!b.protect.on || a.protect.lock !== b.protect.lock || a.protect.printing !== b.protect.printing || a.protect.changes !== b.protect.changes || !!a.protect.copy !== !!b.protect.copy || !!a.protect.a11y !== !!b.protect.a11y)) {
+    parts.push(!!a.protect.on !== !!b.protect.on ? (b.protect.on ? 'Protect on' : 'Protect off') : 'Protect');
+  }
   return parts.length ? parts[0] + (parts.length > 1 ? ' + ' + (parts.length - 1) + ' more' : '') : 'Change';
 }
 /* what a step in the main view did: the PDF's and the audio's changes made in their own editors are named as they are there */
@@ -458,11 +471,13 @@ const skewMat = (skew, vskew) => {
   return new DOMMatrix([Math.cos(be) / det, -Math.sin(al) / det, Math.sin(be) / det, Math.cos(al) / det, 0, 0]);
 };
 /* a page whose lines tilt differently from top to bottom (a photo taken at an angle): it is drawn once, then laid onto the output piece by piece, each small piece moved to where it belongs */
-async function renderWarped(page, cv, ctx, w, h, rot, geo) {
+async function renderWarped(page, cv, ctx, w, h, rot, geo, ocg) {
   const v0 = page.getViewport({ scale: 1, rotation: page.rotate || 0 }), Ws = v0.width, Hs = v0.height, cr = geo.crop || [0, 0, 1, 1];
   const cw = (cr[2] - cr[0]) * Ws, ch = (cr[3] - cr[1]) * Hs, side = rot % 180 !== 0, vw0 = side ? ch : cw, vh0 = side ? cw : ch, sc = Math.min(w / vw0, h / vh0);
   const src = document.createElement('canvas'); src.width = Math.max(2, Math.round(Ws * sc)); src.height = Math.max(2, Math.round(Hs * sc)); const sx = src.getContext('2d', { alpha: false }); sx.fillStyle = '#fff'; sx.fillRect(0, 0, src.width, src.height);
-  await page.render({ canvasContext: sx, viewport: page.getViewport({ scale: sc, rotation: page.rotate || 0 }), background: '#ffffff' }).promise;
+  const ro = { canvasContext: sx, viewport: page.getViewport({ scale: sc, rotation: page.rotate || 0 }), background: '#ffffff' };
+  if (ocg) ro.optionalContentConfigPromise = ocg;
+  await page.render(ro).promise;
   const pw = vw0 * sc, ph = vh0 * sc, px = (w - pw) / 2, py = (h - ph) / 2, Ain = skewMat(geo.skew, geo.vskew).inverse(), kap = geo.warp || 0;
   const out = new DOMMatrix(); out.translateSelf(w / 2, h / 2); out.scaleSelf(sc); out.rotateSelf(rot); out.translateSelf(-(cr[0] + cr[2]) / 2 * Ws, -(cr[1] + cr[3]) / 2 * Hs);
   const N = 28, M = Math.max(4, Math.round(N * ch / Math.max(1, cw))), nx = cr[2] - cr[0], ny = cr[3] - cr[1], nodes = [];
@@ -676,18 +691,20 @@ function erKey(s) {
   return k;
 }
 async function renderPdfPage(doc, idx, w, h, rot = 0, wm = null, geo = null) {
-  const page = await doc.getPage(idx + 1);
+  const page = await doc.getPage(idx + 1), ocg = doc && doc.ocgFor ? doc.ocgFor(idx) : null;
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d', { alpha: false });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   let px, py, pw, ph;
-  if (geo && geo.warp) { const r = await renderWarped(page, cv, ctx, w, h, rot, geo); px = r[0]; py = r[1]; pw = r[2]; ph = r[3]; }
+  if (geo && geo.warp) { const r = await renderWarped(page, cv, ctx, w, h, rot, geo, ocg); px = r[0]; py = r[1]; pw = r[2]; ph = r[3]; }
   else if (!geo || (!geo.crop && !geo.skew && !geo.vskew)) {
     const rotation = ((page.rotate || 0) + rot) % 360;
     const v1 = page.getViewport({ scale: 1, rotation });
     const sc = Math.min(w / v1.width, h / v1.height);
     const vp = page.getViewport({ scale: sc, rotation });
-    await page.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, (w - vp.width) / 2, (h - vp.height) / 2], background: '#ffffff' }).promise;
+    const ro = { canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, (w - vp.width) / 2, (h - vp.height) / 2], background: '#ffffff' };
+    if (ocg) ro.optionalContentConfigPromise = ocg;
+    await page.render(ro).promise;
     px = (w - vp.width) / 2; py = (h - vp.height) / 2; pw = vp.width; ph = vp.height;
   } else {
     /* the page straightened (turned a little about its middle), cut to the crop, turned by the page's rotation, and fitted into the picture */
@@ -696,7 +713,9 @@ async function renderPdfPage(doc, idx, w, h, rot = 0, wm = null, geo = null) {
     const m = new DOMMatrix(); m.translateSelf(w / 2, h / 2); m.scaleSelf(sc); m.rotateSelf(rot); m.translateSelf(-(cr[0] + cr[2]) / 2 * Ws, -(cr[1] + cr[3]) / 2 * Hs);
     m.translateSelf(Ws / 2, Hs / 2); m.multiplySelf(skewMat(geo.skew, geo.vskew)); m.translateSelf(-Ws / 2, -Hs / 2);
     pw = vw0 * sc; ph = vh0 * sc; px = (w - pw) / 2; py = (h - ph) / 2;
-    await page.render({ canvasContext: ctx, viewport: v0, transform: [m.a, m.b, m.c, m.d, m.e, m.f], background: '#ffffff' }).promise;
+    const ro = { canvasContext: ctx, viewport: v0, transform: [m.a, m.b, m.c, m.d, m.e, m.f], background: '#ffffff' };
+    if (ocg) ro.optionalContentConfigPromise = ocg;
+    await page.render(ro).promise;
     { const cx0 = Math.round(px), cy0 = Math.round(py), cx1 = Math.round(px + pw), cy1 = Math.round(py + ph); if (cx0 > 0 || cy0 > 0 || cx1 < w || cy1 < h) {          // nothing outside the cropped page shows: painted over white afterward, because a clip set before the render makes a large scan vanish
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, Math.max(0, cy0)); ctx.fillRect(0, cy1, w, Math.max(0, h - cy1)); ctx.fillRect(0, cy0, Math.max(0, cx0), cy1 - cy0); ctx.fillRect(cx1, cy0, Math.max(0, w - cx1), cy1 - cy0); } }
   }
@@ -713,7 +732,7 @@ const PageSource = {
   render(idx, w, h) {
     return new Promise((res, rej) => {
       const sl = S.pdf && S.pdf.slots[idx]; if (!sl) { rej(new Error('no such page')); return; }
-      this.q.push({ geo: slotGeo(sl), src: sl.src, rot: sl.rot || 0, wm: S.pdf.wm && S.pdf.wm.on && !sl.nw ? Object.assign({}, S.pdf.wm) : null, w, h, res, rej, doc: S.pdf.doc }); this.pump();
+      this.q.push({ geo: slotGeo(sl), src: sl.src, rot: sl.rot || 0, wm: wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null, w, h, res, rej, doc: S.pdf.doc }); this.pump();
     });
   },
   pump() {
@@ -727,14 +746,41 @@ const PageSource = {
 /* ---------- the page recipe ----------
    The score is a list of "slots". Each slot is one page of the video: a source page of the PDF, a rotation, whether it is left out,
    and whether it is a repeat. `order` is the order they are arranged in (including pages left out); `keep` is what the video uses. */
-const WM_DEFAULT = { on: false, text: 'Perusal score', angle: 45, opacity: 20, mode: 'center', b: true, i: false };      // angle in degrees, counter-clockwise (45 diagonal, 0 straight, any other is custom); opacity in percent
+const WM_DEFAULT = { on: false, text: 'Perusal score', angle: 45, opacity: 20, mode: 'center', b: true, i: false, musicOnly: false };      // angle in degrees, counter-clockwise (45 diagonal, 0 straight, any other is custom); opacity in percent
+/* Shared cache of whether a slot contains music staves, keyed by (fileGen, sl.src, sysGeo(sl)) */
+const PDF_MUSIC = new Map();
+const pdfMusicKey = sl => (S.pdf ? S.pdf.gen || 0 : 0) + '|' + sl.src + '|' + (typeof sysGeo === 'function' ? sysGeo(sl) : sl.src);
+function slotHasMusic(sl) {
+  if (!sl || sl.blank) return false;
+  if (typeof SYS !== 'undefined' && SYS.byPage && SYS.byPage.size && typeof sysGeo === 'function') {          // what the System finder holds is read live, never cached here, so a system marked or cleared by hand counts at once
+    const g = sysGeo(sl);
+    for (const [, r] of SYS.byPage) {
+      if (r && r.geo === g) return (r.systems && r.systems.length > 0) || !!(r.held && r.held.length) || !!(r.auto && r.auto.length);
+    }
+  }
+  const key = pdfMusicKey(sl);
+  if (PDF_MUSIC.has(key)) return PDF_MUSIC.get(key);
+  if (typeof PE !== 'undefined' && PE.raw && typeof peRawKey === 'function') {
+    const rk = peRawKey(sl);
+    if (PE.raw.has(rk) && PE.raw.get(rk) === null) { PDF_MUSIC.set(key, false); return false; }
+  }
+  return null;
+}
+function wmForSlot(wm, sl) {
+  if (!wm || !wm.on || !(wm.text || '').trim() || !sl || sl.nw) return null;
+  if (wm.musicOnly) {
+    const m = slotHasMusic(sl);
+    if (!m) return null;
+  }
+  return wm;
+}
 /* Dim regions: boxes on a page, each [x0, y0, x1, y1] as fractions of the page as the file draws it (before the page's own turn and before the crop), so they stay put when either changes */
 const dimKey = s => s && s.dim && s.dim.length ? s.dim.map(b => b.map(v => Math.round(v * 10000)).join(',')).join(';') : '';
-const peCopy = r => ({ size: r.size && r.size.w > 0 && r.size.h > 0 ? { w: +r.size.w, h: +r.size.h } : null, each: !!r.each, slots: r.slots.map(s => s ? { src: s.src, rot: s.rot || 0, x: !!s.x, c: !!s.c, nw: !!s.nw, crop: s.crop ? s.crop.slice() : null, dim: s.dim && s.dim.length ? s.dim.map(b => b.slice()) : null, er: s.er && s.er.length ? s.er : null, skew: s.skew || 0, vskew: s.vskew || 0, warp: s.warp || 0, bg: s.bg || 0, sp: s.sp || 0, half: s.half || '' } : null), order: r.order.slice(), wm: Object.assign({}, WM_DEFAULT, r.wm || {}) });
-const identityRecipe = n => ({ slots: Array.from({ length: n }, (_, i) => ({ src: i, rot: 0, x: false, c: false, nw: false, crop: null, dim: null, er: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' })), order: Array.from({ length: n }, (_, i) => i), wm: Object.assign({}, WM_DEFAULT), size: null, each: false });
+const peCopy = r => ({ size: r.size && r.size.w > 0 && r.size.h > 0 ? { w: +r.size.w, h: +r.size.h } : null, each: !!r.each, slots: r.slots.map(s => s ? { src: s.src, rot: s.rot || 0, x: !!s.x, c: !!s.c, nw: !!s.nw, blank: !!s.blank, crop: s.crop ? s.crop.slice() : null, dim: s.dim && s.dim.length ? s.dim.map(b => b.slice()) : null, er: s.er && s.er.length ? s.er : null, skew: s.skew || 0, vskew: s.vskew || 0, warp: s.warp || 0, bg: s.bg || 0, sp: s.sp || 0, half: s.half || '' } : null), order: r.order.slice(), wm: Object.assign({}, WM_DEFAULT, r.wm || {}) });
+const identityRecipe = n => ({ slots: Array.from({ length: n }, (_, i) => ({ src: i, rot: 0, x: false, c: false, nw: false, blank: false, crop: null, dim: null, er: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' })), order: Array.from({ length: n }, (_, i) => i), wm: Object.assign({}, WM_DEFAULT), size: null, each: false });
 const recipeOf = () => peCopy({ slots: S.pdf.slots, order: S.pdf.order, wm: S.pdf.wm, size: S.pdf.size, each: S.pdf.each });
 const recipeKeep = r => r.order.filter(id => r.slots[id] && !r.slots[id].x);
-const recipeSig = r => JSON.stringify([r.order.map(id => { const s = r.slots[id]; return [id, s.src, s.rot || 0, s.x ? 1 : 0, s.c ? 1 : 0, s.nw ? 1 : 0, s.crop || 0, s.skew || 0, s.vskew || 0, s.warp || 0, s.bg || 0, s.sp || 0, s.half || 0, dimKey(s) || 0, erKey(s) || 0]; }), r.wm.on ? [r.wm.text, r.wm.angle, r.wm.opacity, r.wm.mode, r.wm.b ? 1 : 0, r.wm.i ? 1 : 0] : 0, r.size ? [r.size.w, r.size.h, r.each ? 1 : 0] : 0]);
+const recipeSig = r => JSON.stringify([r.order.map(id => { const s = r.slots[id]; return [id, s.src, s.rot || 0, s.x ? 1 : 0, s.c ? 1 : 0, s.nw ? 1 : 0, s.blank ? 1 : 0, s.crop || 0, s.skew || 0, s.vskew || 0, s.warp || 0, s.bg || 0, s.sp || 0, s.half || 0, dimKey(s) || 0, erKey(s) || 0]; }), r.wm.on ? [r.wm.text, r.wm.angle, r.wm.opacity, r.wm.mode, r.wm.b ? 1 : 0, r.wm.i ? 1 : 0, r.wm.musicOnly ? 1 : 0] : 0, r.size ? [r.size.w, r.size.h, r.each ? 1 : 0] : 0]);
 /* the shape every page of the video is fitted into: the first kept page after its crop, or the chosen paper size */
 function recipeAspect(r) {
   const k0 = r.slots[recipeKeep(r)[0]], ca = k0 && k0.crop ? S.pdf.aspect0 * (k0.crop[2] - k0.crop[0]) / (k0.crop[3] - k0.crop[1]) : S.pdf.aspect0;
@@ -764,9 +810,9 @@ const recipeIsSimple = r => !r.wm.on && !r.size && r.order.every((id, i) => id =
 /* a position in the video (1, 2, 3 ...) for a page, so labels follow the edited order */
 const pageNo = key => { const idx = sysPage(key), i = S.pdf ? S.pdf.keep.indexOf(idx) : -1; return i >= 0 ? i + 1 : idx + 1; };
 /* a short list for the settings file: [{p: page, r: rotation, x: left out, c: repeat}] in the arranged order */
-const recipeToList = r => r.order.map(id => { const s = r.slots[id], e = { p: s.src + 1 }; if (s.rot) e.r = s.rot; if (s.x) e.x = 1; if (s.c) e.c = 1; if (s.nw) e.n = 1; if (s.crop) e.k = s.crop.map(v => Math.round(v * 10000) / 10000); if (s.skew) e.s = Math.round(s.skew * 100) / 100; if (s.vskew) e.v = Math.round(s.vskew * 100) / 100; if (s.warp) e.w = Math.round(s.warp * 10000) / 10000; if (s.bg) e.g = s.bg; if (s.sp) e.q = s.sp; if (s.half) e.h = s.half; if (dimKey(s)) e.d = s.dim.map(b => b.map(v => Math.round(v * 10000) / 10000)); if (erKey(s)) e.m = sysErSave(s.er, erQ); return e; });
+const recipeToList = r => r.order.map(id => { const s = r.slots[id], e = { p: s.src + 1 }; if (s.rot) e.r = s.rot; if (s.x) e.x = 1; if (s.c) e.c = 1; if (s.nw) e.n = 1; if (s.blank) e.b = 1; if (s.crop) e.k = s.crop.map(v => Math.round(v * 10000) / 10000); if (s.skew) e.s = Math.round(s.skew * 100) / 100; if (s.vskew) e.v = Math.round(s.vskew * 100) / 100; if (s.warp) e.w = Math.round(s.warp * 10000) / 10000; if (s.bg) e.g = s.bg; if (s.sp) e.q = s.sp; if (s.half) e.h = s.half; if (dimKey(s)) e.d = s.dim.map(b => b.map(v => Math.round(v * 10000) / 10000)); if (erKey(s)) e.m = sysErSave(s.er, erQ); return e; });
 function recipeFromList(list, n, wm) {
-  if (!Array.isArray(list) || !list.length || list.length > 500) return null;
+  if (!Array.isArray(list) || !list.length || list.length > 10000) return null;
   const slots = [], order = [];
   for (const e of list) {
     if (!e || !Number.isInteger(e.p) || e.p < 1 || e.p > n) return null;
@@ -776,7 +822,7 @@ function recipeFromList(list, n, wm) {
     const skew = e.s === undefined ? 0 : e.s, vskew = e.v === undefined ? 0 : e.v; if (!Number.isFinite(skew) || Math.abs(skew) > 15 || !Number.isFinite(vskew) || Math.abs(vskew) > 15) return null;
     const bg = e.g === undefined ? 0 : e.g, sp = e.q === undefined ? 0 : e.q; if (![0, 1, 2].includes(bg) || ![0, 1, 2].includes(sp)) return null;
     let dim = null; if (e.d !== undefined) { if (!Array.isArray(e.d) || e.d.length > 50 || !e.d.every(b => Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(v) && v >= 0 && v <= 1) && b[2] - b[0] >= 0.005 && b[3] - b[1] >= 0.005)) return null; dim = e.d.length ? e.d.map(b => b.slice()) : null; }
-    order.push(slots.length); slots.push({ src: e.p - 1, rot, x: !!e.x, c: !!e.c, nw: !!e.n, crop, dim, er: e.m === undefined ? null : sysErClean(e.m), skew, vskew, warp, bg, sp, half: e.h === 'L' || e.h === 'R' ? e.h : '' });
+    order.push(slots.length); slots.push({ src: e.p - 1, rot, x: !!e.x, c: !!e.c, nw: !!e.n, blank: !!e.b, crop, dim, er: e.m === undefined ? null : sysErClean(e.m), skew, vskew, warp, bg, sp, half: e.h === 'L' || e.h === 'R' ? e.h : '' });
   }
   if (slots.every(s => s.x)) return null;
   return { slots, order, wm: wmFromJson(wm) };
@@ -789,6 +835,7 @@ function wmFromJson(o) {
   if (Number.isFinite(o.angle)) w.angle = clamp(Math.round(o.angle), -180, 180);
   if (typeof o.b === 'boolean') w.b = o.b;
   if (typeof o.i === 'boolean') w.i = o.i;
+  if (typeof o.musicOnly === 'boolean') w.musicOnly = o.musicOnly;
   if (o.mode === 'center' || o.mode === 'tile') w.mode = o.mode;
   if (Number.isFinite(o.opacity)) w.opacity = clamp(Math.round(o.opacity), 5, 60);
   return w;
@@ -826,7 +873,7 @@ const VT = new Map(), VTpending = new Set();
 /* every PDF gets a number of its own, and everything remembered about the one before (page pictures, scans, shapes, frames) is dropped when another PDF is opened or removed */
 let PDF_GEN = 0;
 function pdfCachesReset() {
-  VT.clear(); VTpending.clear(); PEA.cache.clear();
+  VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
   if (typeof PE !== 'undefined') { PE.asp = null; PE.cropScans && PE.cropScans.clear(); PE.raw && PE.raw.clear(); PE.full && PE.full.clear(); PE.rawOne = null; PE.posWas && PE.posWas.clear(); }
 }
 function slotBase(sl, aspect) {
@@ -963,13 +1010,81 @@ function peTilt(sc) {
   const s0 = score(0); return { deg: Math.round(best * 100) / 100, gain: s0 > 0 ? bs / s0 - 1 : 0 };
 }
 
-let loadToken = 0;
+let loadToken = 0, PDF_FILE_ID = 1;
+/* Virtual multi-doc adapter: lets renderPdfPage, S.thumbs, SYS, and video-stage read pages across S.pdf.files[] seamlessly */
+function recomputePdfOffsets(files) {
+  let off = 0;
+  files.forEach(f => { f.offset = off; off += f.n; });
+  return off;
+}
+function pdfFileOf(srcIdx, files) {
+  const list = files || (S.pdf && S.pdf.files) || [];
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    if (srcIdx >= f.offset && srcIdx < f.offset + f.n) return { file: f, index: i, local: srcIdx - f.offset };
+  }
+  return list.length ? { file: list[0], index: 0, local: Math.max(0, Math.min(srcIdx, list[0].n - 1)) } : null;
+}
+function makeVirtualDoc(files) {
+  const total = recomputePdfOffsets(files);
+  return {
+    numPages: total,
+    files,
+    getPage(n) {
+      const hit = pdfFileOf(n - 1, files);
+      if (!hit) return Promise.reject(new Error('Page out of range'));
+      return hit.file.doc.getPage(hit.local + 1);
+    },
+    ocgFor(idx) {
+      const hit = pdfFileOf(idx, files);
+      return hit && hit.file.ocgPromise ? hit.file.ocgPromise : null;
+    },
+    destroy() {
+      files.forEach(f => { try { f.doc && f.doc.destroy(); } catch (e) {} });
+    }
+  };
+}
+function syncPdfPrimary(pdfObj, activeFile) {
+  const f = activeFile || (pdfObj.files && pdfObj.files[0]); if (!f) return;
+  const total = recomputePdfOffsets(pdfObj.files);
+  pdfObj.doc = makeVirtualDoc(pdfObj.files);
+  pdfObj.file = f.file; pdfObj.name = f.name; pdfObj.n = total;
+  pdfObj.pw = f.pw; pdfObj.ph = f.ph; pdfObj.aspect0 = f.aspect0;
+  pdfObj.locked = !!f.locked; pdfObj.restricted = !!f.restricted; pdfObj.enc = !!f.enc;
+}
+/* Non-destructive watermark detection: read /Info /GlisscoreWatermark and hide "glisscore Watermark" OCG on render */
+async function readPdfWatermarkMeta(doc) {
+  let wmMeta = null, wmOcgId = null, ocgPromise = null;
+  try {
+    const meta = await doc.getMetadata();
+    const raw = meta && meta.info && meta.info.Custom && meta.info.Custom.GlisscoreWatermark;
+    if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') { wmMeta = wmFromJson(parsed); wmMeta.on = true; }
+    }
+  } catch (e) {}
+  try {
+    const cfg = await doc.getOptionalContentConfig();
+    if (cfg && typeof cfg.getGroups === 'function') {
+      const groups = cfg.getGroups() || {};
+      for (const id of Object.keys(groups)) {
+        if (groups[id] && groups[id].name === 'glisscore Watermark') {
+          wmOcgId = id;
+          cfg.setVisibility(id, false);
+          ocgPromise = Promise.resolve(cfg);
+          break;
+        }
+      }
+    }
+  } catch (e) {}
+  return { wmMeta, wmOcgId, ocgPromise };
+}
 /* the prompt's toast: it sits over the prompt and takes no room, so the prompt never moves; it stays as long as an error does */
 function pwSay(text) { const t = $('#pwToast'); clearTimeout(t._t); t.textContent = text; t.classList.toggle('show', !!text); if (text) t._t = setTimeout(() => t.classList.remove('show'), toastMs(text, 'long')); }
-/* a small window that asks for a PDF's password; resolves with the password, or null if you cancel */
-function askPdfPassword(name, wrong, restricted) {
+/* a small window that asks for a PDF's password; resolves with the password, or null if you cancel/skip */
+function askPdfPassword(name, wrong, restricted, isBatch) {
   return new Promise(res => {
-    const dlg = $('#pwDlg'), inp = $('#pwIn'); $('#pwFile').textContent = name; $('#pwTitle').textContent = restricted ? 'This PDF is restricted' : 'This PDF is locked'; $('#pwCancel').textContent = restricted ? 'Skip' : 'Cancel'; inp.value = ''; inp.type = 'password'; $('#pwEye').setAttribute('aria-pressed', 'false');
+    const dlg = $('#pwDlg'), inp = $('#pwIn'); $('#pwFile').textContent = name; $('#pwTitle').textContent = restricted ? 'This PDF is restricted' : 'This PDF is locked'; $('#pwCancel').textContent = (restricted || isBatch) ? 'Skip' : 'Cancel'; inp.value = ''; inp.type = 'password'; $('#pwEye').setAttribute('aria-pressed', 'false');
     const line = inp.closest('.pw-line');
     if (wrong) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
     setBusy('', ''); sheetShow(dlg); line.classList.toggle('shake', !!wrong); pwSay(wrong ? tx('pdf.wrongpass') : '');
@@ -981,46 +1096,89 @@ function askPdfPassword(name, wrong, restricted) {
     dlg.addEventListener('click', onClick); inp.addEventListener('keydown', onKey); document.addEventListener('keydown', onEsc, true);
   });
 }
-async function loadPdf(file) {
+async function openOnePdfFile(file, isBatch, token) {
+  const lib = await getPdfjs();
+  const bytes = async () => new Uint8Array(await file.arrayBuffer());
+  let doc = null, pass = '', ownerPass = '', wrong = false, needed = false, restricted = false, enc = false;
+  for (;;) {
+    try { doc = await lib.getDocument({ data: await bytes(), password: pass || undefined }).promise; break; }
+    catch (e) {
+      if (!(e && e.name === 'PasswordException')) throw e;
+      needed = true;
+      const p = await askPdfPassword(file.name, wrong, false, isBatch);
+      if (token != null && token !== loadToken) return null;
+      if (p == null) return { skipped: true };
+      pass = p; wrong = true;
+      setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, ''));
+    }
+  }
+  if (token != null && token !== loadToken) { try { doc.destroy(); } catch (e) {} return null; }
+  if (needed) sheetHide($('#pwDlg'));
+  if (!needed) {
+    const perms = await doc.getPermissions(); enc = perms != null; const F = lib.PermissionFlag || { MODIFY_CONTENTS: 8, ASSEMBLE: 1024 };
+    if (perms && !(perms.includes(F.MODIFY_CONTENTS) && perms.includes(F.ASSEMBLE))) {
+      restricted = true; let bad = false;
+      for (;;) {
+        const owner = await askPdfPassword(file.name, bad, true, isBatch);
+        if (token != null && token !== loadToken) { try { doc.destroy(); } catch (e) {} return null; }
+        if (owner == null) break;
+        try { const d2 = await lib.getDocument({ data: await bytes(), password: owner }).promise; try { doc.destroy(); } catch (e) {} doc = d2; ownerPass = owner; restricted = false; sheetHide($('#pwDlg')); break; }
+        catch (e) { if (!(e && e.name === 'PasswordException')) throw e; bad = true; }
+      }
+      setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, ''));
+    }
+  }
+  const p1 = await doc.getPage(1), vp = p1.getViewport({ scale: 1 });
+  const wmInfo = (!needed && !restricted) ? await readPdfWatermarkMeta(doc) : { wmMeta: null, wmOcgId: null, ocgPromise: null };
+  return {
+    id: PDF_FILE_ID++, file, name: file.name.replace(/\.pdf$/i, ''), doc, n: doc.numPages, offset: 0,
+    pw: vp.width, ph: vp.height, aspect0: vp.width / vp.height,
+    locked: needed, restricted, enc: enc || needed, pass, ownerPass,
+    wmMeta: wmInfo.wmMeta, wmOcgId: wmInfo.wmOcgId, ocgPromise: wmInfo.ocgPromise,
+    lastModified: file.lastModified || 0
+  };
+}
+async function loadPdf(fileOrFiles) {
+  const rawList = Array.isArray(fileOrFiles) ? fileOrFiles : (fileOrFiles && typeof fileOrFiles.length === 'number' && !(fileOrFiles instanceof Blob)) ? Array.from(fileOrFiles) : [fileOrFiles];
+  const list = rawList.filter(Boolean); if (!list.length) return;
+  if (list.length > 1 && typeof AUD_COLL !== 'undefined') list.sort((a, b) => AUD_COLL.compare(a.name || '', b.name || ''));
+  const isBatch = list.length > 1;
   peClearStatus(); Transport.setRate(1);          // a new score starts at normal speed
   const token = ++loadToken;
-  setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, ''));
+  setBusy('Reading…', 'pdf', list[0].name.replace(/\.pdf$/i, ''));
   try {
-    const lib = await getPdfjs();
-    const bytes = async () => new Uint8Array(await file.arrayBuffer());          // read again for each try, so the file is never held in two copies here (the engine keeps its own)
-    let doc = null, pass, wrong = false, needed = false, restricted = false, enc = false;
-    for (;;) {          // a locked score asks for its password (the password stays in this tab and is never saved)
-      try { doc = await lib.getDocument({ data: await bytes(), password: pass }).promise; break; }
-      catch (e) { if (!(e && e.name === 'PasswordException')) throw e; needed = true; pass = await askPdfPassword(file.name, wrong); if (pass == null) { if (token === loadToken) setBusy(''); return; } wrong = true; setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, '')); }
+    const loaded = []; let skipped = 0;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      setBusy('Reading…', 'pdf', f.name.replace(/\.pdf$/i, ''), list.length > 1 ? i / list.length : null);
+      const entry = await openOnePdfFile(f, isBatch, token);
+      if (token !== loadToken) { loaded.forEach(x => { try { x.doc.destroy(); } catch (e) {} }); return; }
+      if (!entry || entry.skipped) { if (entry && entry.skipped) skipped++; continue; }
+      loaded.push(entry);
     }
-    if (token !== loadToken) return;
-    if (needed) sheetHide($('#pwDlg'));
-    if (!needed) {          // opens freely but forbids editing or assembling: ask for the owner password, or Skip to open it read-only
-      const perms = await doc.getPermissions(); enc = perms != null; const F = lib.PermissionFlag || { MODIFY_CONTENTS: 8, ASSEMBLE: 1024 };
-      if (perms && !(perms.includes(F.MODIFY_CONTENTS) && perms.includes(F.ASSEMBLE))) {
-        restricted = true; let bad = false;
-        for (;;) {
-          const owner = await askPdfPassword(file.name, bad, true); if (token !== loadToken) return; if (owner == null) break;
-          try { const d2 = await lib.getDocument({ data: await bytes(), password: owner }).promise; doc = d2; restricted = false; sheetHide($('#pwDlg')); break; }
-          catch (e) { if (!(e && e.name === 'PasswordException')) throw e; bad = true; }
-        }
-        setBusy('Reading…', 'pdf', file.name.replace(/\.pdf$/i, ''));
-      }
+    if (!loaded.length) {
+      if (token === loadToken) setBusy('');
+      if (skipped && isBatch) toast(tx(skipped === 1 ? 'pdf.skipped.one' : 'pdf.skipped.many', { n: skipped }), 'long');
+      return;
     }
-    const p1 = await doc.getPage(1);
-    const vp = p1.getViewport({ scale: 1 });
     Transport.pause();
     const prior = S.pdf && S.turnsEdited && S.turns.length ? { turns: S.turns.slice(), edited: true, ph: S.ph.slice() } : (S.savedTurns || null);          // your own turns come along to the next score; they wait in savedTurns until a score with 2 or more spreads can use them
-    S.pdf = { doc, file, locked: needed, restricted, enc: enc || needed, n: doc.numPages, name: file.name.replace(/\.pdf$/i, ''), aspect: vp.width / vp.height, aspect0: vp.width / vp.height, pw: vp.width, ph: vp.height, size: null, gen: ++PDF_GEN * 1000 }; pdfCachesReset();
-    setRecipe(identityRecipe(doc.numPages));
-    if (S.pendingPages) { const r = recipeFromList(S.pendingPages, doc.numPages, S.pendingWm); if (r) setRecipe(r); S.pendingPages = null; S.pendingWm = null; }
-    else if (S.pendingWm) { const r = identityRecipe(doc.numPages); r.wm = wmFromJson(S.pendingWm); setRecipe(r); S.pendingWm = null; }
+    closePdfEditor();
+    const oldDoc = S.pdf && S.pdf.doc;
+    const total = recomputePdfOffsets(loaded), first = loaded[0];
+    S.pdf = { files: loaded, doc: makeVirtualDoc(loaded), file: first.file, locked: first.locked, restricted: first.restricted, enc: first.enc, n: total, name: first.name, aspect: first.aspect0, aspect0: first.aspect0, pw: first.pw, ph: first.ph, size: null, gen: ++PDF_GEN * 1000 };
+    if (oldDoc) { try { oldDoc.destroy(); } catch (e) {} }
+    pdfCachesReset();
+    const baseR = identityRecipe(total);
+    if (!isBatch && first.wmMeta) baseR.wm = Object.assign({}, WM_DEFAULT, first.wmMeta);
+    setRecipe(baseR);
+    if (S.pendingPages) { const r = recipeFromList(S.pendingPages, total, S.pendingWm); if (r) setRecipe(r); S.pendingPages = null; S.pendingWm = null; }
+    else if (S.pendingWm) { const r = identityRecipe(total); r.wm = wmFromJson(S.pendingWm); setRecipe(r); S.pendingWm = null; }
     else if (S.pendingOmit) { setOmit(S.pendingOmit); }
     S.pendingOmit = null;
     if (S.pendingSize) { const q = recipeOf(); q.size = { w: S.pendingSize.w, h: S.pendingSize.h }; q.each = !!S.pendingSize.each; setRecipe(q); S.pendingSize = null; }
     if (S.pendingSys) { sysFromList(S.pendingSys); S.pendingSys = null; }
-    closePdfEditor();
-    S.thumbs = new Array(doc.numPages).fill(null);
+    S.thumbs = new Array(total).fill(null);
     S.history = []; S.redo = []; updateHistoryButtons();
     S.turnsEdited = false; S.time = S.vStart;
     previewR && previewR.clearTextures();
@@ -1029,10 +1187,16 @@ async function loadPdf(file) {
     leaveEmpty();
     zoomFit();
     stageDirty = true;
-    { const msg = tx('pdf.loaded', { pages: peN(doc.numPages) }); if (sysBusy()) SYS.loadedMsg = msg; else toast(msg); }          // in System it waits for the finding to end
+    {
+      const baseMsg = loaded.length > 1 ? tx('pdf.loaded.many', { n: loaded.length, pages: peN(total) }) : tx('pdf.loaded', { pages: peN(total) });
+      const skipMsg = skipped ? ' ' + tx(skipped === 1 ? 'pdf.skipped.one' : 'pdf.skipped.many', { n: skipped }) : '';
+      const msg = baseMsg + skipMsg;
+      if (sysBusy()) SYS.loadedMsg = msg; else toast(msg);
+    }
     S.savedTurns = adoptPriorTurns(prior) ? null : prior;
     sysRenew();
     makeThumbs(token);
+    if (loaded.length > 1) openPdfEditor({ batch: true });
   } catch (e) {
     if (token === loadToken && $('#pwDlg').inert) sheetHide($('#pwDlg'));
     console.error(e);
@@ -1042,17 +1206,35 @@ async function loadPdf(file) {
   } finally { if (token === loadToken) setBusy(''); }
 }
 let thumbGen = 0;
+const THUMB_EAGER_CAP = 80;
+const THUMB_PENDING = new Set();
+async function ensureThumb(src, token) {
+  if (!S.pdf || src < 0 || src >= S.pdf.n || S.thumbs[src] || THUMB_PENDING.has(src)) return;
+  const tok = token == null ? loadToken : token, doc = S.pdf.doc, H = 240;
+  THUMB_PENDING.add(src);
+  try {
+    const f = pdfFileOf(src), asp = f ? f.file.aspect0 : S.pdf.aspect;
+    const cv = await renderPdfPage(doc, src, Math.max(20, Math.round(H * asp)), H);
+    if (tok !== loadToken || !S.pdf || S.pdf.doc !== doc) return;
+    S.thumbs[src] = cv;
+    TL.staticDirty = true; stageDirty = true; peThumbReady(src);
+  } catch (e) { /* skip */ }
+  finally { THUMB_PENDING.delete(src); }
+}
 async function makeThumbs(token) {
-  const doc = S.pdf.doc, H = 240, gen = ++thumbGen, n = S.pdf.n; let next = 0;          // the engine works in the background, so a few pages are drawn at once
+  const doc = S.pdf.doc, gen = ++thumbGen, n = S.pdf.n;
+  // Render Page 1 of each file first, then up to THUMB_EAGER_CAP pages; remaining pages render lazily on demand
+  const queue = [], seen = new Set();
+  if (S.pdf.files) S.pdf.files.forEach(f => { if (f.offset < n && !seen.has(f.offset)) { seen.add(f.offset); queue.push(f.offset); } });
+  const lim = Math.min(n, THUMB_EAGER_CAP);
+  for (let i = 0; i < lim; i++) if (!seen.has(i)) { seen.add(i); queue.push(i); }
+  let qi = 0;
   const worker = async () => {
-    while (next < n) {
-      const i = next++;
+    while (qi < queue.length) {
+      const i = queue[qi++];
       if (token !== loadToken || gen !== thumbGen) return;
       if (S.thumbs[i]) continue;
-      try {
-        S.thumbs[i] = await renderPdfPage(doc, i, Math.round(H * S.pdf.aspect), H);
-        TL.staticDirty = true; stageDirty = true; peThumbReady(i);
-      } catch (e) { /* skip */ }
+      await ensureThumb(i, token);
       await yieldNow();
     }
   };

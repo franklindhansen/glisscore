@@ -246,6 +246,15 @@
   ]
  },
  {
+  "key": "peBatchOut",
+  "html": "<label><input type=\"radio\" name=\"peBatchOut\" value=\"separate\" checked=\"\"><span>Separate files</span></label><label><input type=\"radio\" name=\"peBatchOut\" value=\"combine\"><span>Combine into one</span></label>",
+  "seg": "grid 30px 2px 9px 1px 1fr",
+  "labels": [
+   "flex 0px 8px 13px 400 rgb(26, 29, 38) center nowrap center",
+   "flex 0px 8px 13px 400 rgb(95, 103, 120) center nowrap center"
+  ]
+ },
+ {
   "key": "peClBg",
   "html": "<label><input type=\"radio\" name=\"peClBg\" value=\"1\" checked=\"\"><span>White</span></label><label><input type=\"radio\" name=\"peClBg\" value=\"2\"><span>Page color</span></label>",
   "seg": "grid 30px 2px 9px 1px 1fr",
@@ -288,6 +297,26 @@
   "labels": [
    "flex 0px 8px 13px 400 rgb(26, 29, 38) center normal center",
    "flex 0px 8px 13px 400 rgb(95, 103, 120) center normal center"
+  ]
+ },
+ {
+  "key": "peProtLock",
+  "html": "<label><input type=\"radio\" name=\"peProtLock\" value=\"edit\" checked=\"\"><span>Edit</span></label><label><input type=\"radio\" name=\"peProtLock\" value=\"open\"><span>Open</span></label><label><input type=\"radio\" name=\"peProtLock\" value=\"both\"><span>Both</span></label>",
+  "seg": "grid 30px 2px 9px 1px 1fr",
+  "labels": [
+   "flex 0px 8px 13px 400 rgb(26, 29, 38) center normal center",
+   "flex 0px 8px 13px 400 rgb(95, 103, 120) center normal center",
+   "flex 0px 8px 13px 400 rgb(95, 103, 120) center normal center"
+  ]
+ },
+ {
+  "key": "peProtPrint",
+  "html": "<label><input type=\"radio\" name=\"peProtPrint\" value=\"none\"><span>None</span></label><label><input type=\"radio\" name=\"peProtPrint\" value=\"lowResolution\"><span>Low</span></label><label><input type=\"radio\" name=\"peProtPrint\" value=\"highResolution\" checked=\"\"><span>High</span></label>",
+  "seg": "grid 30px 2px 9px 1px 1fr",
+  "labels": [
+   "flex 0px 8px 13px 400 rgb(95, 103, 120) center normal center",
+   "flex 0px 8px 13px 400 rgb(95, 103, 120) center normal center",
+   "flex 0px 8px 13px 400 rgb(26, 29, 38) center normal center"
   ]
  }
 ]

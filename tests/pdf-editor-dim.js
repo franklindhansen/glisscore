@@ -10,7 +10,7 @@ const ok = (name, pass, info = '') => console.log((pass ? 'PASS ' : 'FAIL ') + n
   await p.goto('http://localhost:' + (process.env.PORT || 8123) + '/index.html'); await p.setInputFiles('#pdfIn', FX + '/score.pdf'); await p.waitForFunction(() => S.pdf); await p.waitForTimeout(1200);
   await p.evaluate(() => openPdfEditor()); await p.waitForTimeout(800);
   const order = await p.evaluate(() => [...document.querySelectorAll('#peRail .pe-tab')].map(b => b.dataset.tool));
-  ok('Dim sits directly above Split spreads', order.indexOf('dim') > 0 && order[order.indexOf('dim') + 1] === 'split', order.join());
+  ok('Dim sits directly below Crop in Fix', order.indexOf('dim') > 0 && order[order.indexOf('dim') - 1] === 'crop', order.join());
   await p.click('#peRail .pe-tab[data-tool=dim]'); await p.waitForTimeout(700);
   const st = () => p.evaluate(() => ({ n: PE.d.order.length, dims: PE.d.order.map(id => PE.d.slots[id].dim ? PE.d.slots[id].dim.length : 0), boxes: document.querySelectorAll('#peGrid .pe-dimbox').length, chips: document.querySelectorAll('#peGrid .page-card.lvl').length,
     count: document.querySelector('#peCount').textContent, status: document.querySelector('#peDimStatus').textContent, undo: PE.undo.length,

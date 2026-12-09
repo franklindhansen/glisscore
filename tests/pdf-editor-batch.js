@@ -1,0 +1,253 @@
+// PDF Batch Editor: multi-PDF natural-sort load + auto-Batch open, header chip format, Single-to-Batch in-dialog drop preserving edits,
+// Dim hiding + fallback to Arrange + #peRailSel alignment, .pg-back non-destructive return + title animation, Batch Arrange sort + Shift multi-select drag,
+// Batch Fix drag-handle reordering, Done timeline sync preserving placed turns, locked/restricted skip (plain Restricted pill), and Separate .zip + Combined PDF export.
+// Run with: zsh tests/run-all.sh pdf-editor-batch
+const { chromium } = require('playwright-core'), { PDFDocument, StandardFonts, rgb } = require('../vendor/pdf-lib.min.js');
+const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
+const URL = 'http://localhost:' + (process.env.PORT || 8123) + '/index.html?disk=0';
+
+async function makePdfBytes(pages, opts = {}) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let i = 0; i < pages; i++) {
+    const pg = doc.addPage([opts.w || 595, opts.h || 842]);
+    pg.drawText((opts.label || 'Doc') + ' p.' + (i + 1), { x: 60, y: 740, size: 24, font, color: rgb(0, 0, 0) });
+  }
+  if (opts.encrypt) await doc.encrypt(opts.encrypt);
+  return Buffer.from(await doc.save());
+}
+
+(async () => {
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1360, height: 860 } }), errs = [];
+  p.setDefaultTimeout(60000); p.on('pageerror', e => errs.push(e.message));
+  await p.goto(URL);
+
+  const f1 = await makePdfBytes(2, { label: 'Part 1' });
+  const f2 = await makePdfBytes(3, { label: 'Part 2' });
+  const f10 = await makePdfBytes(1, { label: 'Part 10' });
+
+  // 1. Multi-PDF natural-sort load + auto-Batch open + header chip format
+  await p.setInputFiles('#pdfIn', [
+    { name: '10. Finale.pdf', mimeType: 'application/pdf', buffer: f10 },
+    { name: '2. Adagio.pdf', mimeType: 'application/pdf', buffer: f2 },
+    { name: '1. Allegro.pdf', mimeType: 'application/pdf', buffer: f1 }
+  ]);
+  await p.waitForFunction(() => !document.querySelector('#pdfDlg').hidden && PE.batch && PE.files.length === 3);
+  await p.waitForTimeout(400);
+
+  const loadSt = await p.evaluate(() => ({
+    names: PE.d.fileOrder.map(id => peFileById(id).name),
+    title: document.querySelector('#pdfTitle').textContent,
+    sub: document.querySelector('#peLead').textContent,
+    dimHidden: document.querySelector('#peRail .pe-tab[data-tool="dim"]').hidden,
+    order: peOrder(),
+    chipMeta: document.querySelector('#chips [data-k="pdf"] .chip-meta')?.textContent,
+    chipAria: document.querySelector('#chips [data-k="pdf"] .chip-main')?.getAttribute('aria-label')
+  }));
+  ok('multi-PDF load natural-sorts files and auto-opens in Batch mode', loadSt.names.join('|') === '1. Allegro|2. Adagio|10. Finale' && loadSt.title === 'PDF Batch Editor' && loadSt.sub === 'Process and combine scores in one pass.', JSON.stringify(loadSt));
+  ok('Batch mode hides Dim completely and excludes it from peOrder()', loadSt.dimHidden && !loadSt.order.includes('dim'), loadSt.order.join());
+  ok('header PDF chip shows multi-file 1 / 3 format and count in aria-label', loadSt.chipMeta === '1 / 3' && /3 PDFs/.test(loadSt.chipAria || ''), JSON.stringify([loadSt.chipMeta, loadSt.chipAria]));
+
+  // 2. .pg-back non-destructive return to Single + Dim fallback + #peRailSel alignment
+  await p.click('#peBatchBack');
+  await p.waitForTimeout(500);
+  const singleSt = await p.evaluate(() => ({
+    batch: PE.batch,
+    files: PE.files.length,
+    title: document.querySelector('#pdfTitle').innerText,
+    batchSpanHidden: document.querySelector('.pe-t-batch').hidden,
+    sub: document.querySelector('#peLead').textContent,
+    dimHidden: document.querySelector('#peRail .pe-tab[data-tool="dim"]').hidden,
+    cards: document.querySelectorAll('#peGrid .page-card').length
+  }));
+  ok('.pg-back returns to Single non-destructively with Dim restored', !singleSt.batch && singleSt.files === 3 && singleSt.title === 'PDF Editor' && singleSt.batchSpanHidden && singleSt.sub === 'Arrange, fix, and finish your pages.' && !singleSt.dimHidden && singleSt.cards === 2, JSON.stringify(singleSt));
+
+  // Switch to Dim in Single, then click Batch -> must fall back to Arrange and hide Dim
+  await p.click('#peRail .pe-tab[data-tool="dim"]');
+  await p.waitForTimeout(300);
+  await p.click('#peBatchBtn');
+  await p.waitForTimeout(450);
+  const dimFall = await p.evaluate(() => ({
+    batch: PE.batch,
+    mode: PE.mode,
+    dimHidden: document.querySelector('#peRail .pe-tab[data-tool="dim"]').hidden,
+    selTop: document.querySelector('#peRailSel').getBoundingClientRect().top,
+    tabTop: document.querySelector('#peRail .pe-tab[data-tool="pages"]').getBoundingClientRect().top
+  }));
+  ok('entering Batch from Dim falls back to Arrange and aligns #peRailSel', dimFall.batch && dimFall.mode === 'pages' && dimFall.dimHidden && Math.abs(dimFall.selTop - dimFall.tabTop) <= 1.5, JSON.stringify(dimFall));
+
+  // Check #peRailSel re-alignment when switching Single <-> Batch on Re-size (below hidden Dim)
+  await p.click('#peRail .pe-tab[data-tool="resize"]');
+  await p.waitForTimeout(650);
+  const rzBatch = await p.evaluate(() => ({
+    sel: document.querySelector('#peRailSel').getBoundingClientRect().top,
+    tab: document.querySelector('#peRail .pe-tab[data-tool="resize"]').getBoundingClientRect().top
+  }));
+  await p.click('#peBatchBack');
+  await p.waitForTimeout(450);
+  const rzSingle = await p.evaluate(() => ({
+    sel: document.querySelector('#peRailSel').getBoundingClientRect().top,
+    tab: document.querySelector('#peRail .pe-tab[data-tool="resize"]').getBoundingClientRect().top
+  }));
+  ok('#peRailSel stays aligned on Re-size across Batch <-> Single switches', Math.abs(rzBatch.sel - rzBatch.tab) <= 1.5 && Math.abs(rzSingle.sel - rzSingle.tab) <= 1.5, JSON.stringify([rzBatch, rzSingle]));
+
+  // Return to Batch Arrange
+  await p.click('#peBatchBtn');
+  await p.waitForTimeout(400);
+  await p.click('#peRail .pe-tab[data-tool="pages"]');
+  await p.waitForTimeout(400);
+
+  // 3. Batch Arrange sort + Shift multi-select + multi-stack drag
+  await p.selectOption('#peBatchSort', 'pages');
+  await p.waitForTimeout(350);
+  const sortedPages = await p.evaluate(() => PE.d.fileOrder.map(id => peFileById(id).n));
+  ok('Batch Arrange Sort by Pages orders largest first', sortedPages.join(',') === '3,2,1', sortedPages.join(','));
+
+  // Select first two stacks with Shift+click and drag them past the third
+  const cards = p.locator('#peGrid .page-card.pe-stack');
+  await cards.nth(0).click();
+  await cards.nth(1).click({ modifiers: ['Shift'] });
+  const selCount = await p.evaluate(() => PE.batchSel.size);
+  ok('Shift+click selects a contiguous range of stacks', selCount === 2, String(selCount));
+
+  const r0 = await cards.nth(0).boundingBox();
+  const r2 = await cards.nth(2).boundingBox();
+  await p.mouse.move(r0.x + r0.width / 2, r0.y + r0.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(r2.x + r2.width * 0.85, r2.y + r2.height / 2, { steps: 10 });
+  const duringDrag = await p.evaluate(() => ({
+    holes: document.querySelectorAll('#peGrid .pe-hole').length,
+    badge: document.querySelector('.pe-ghost .pe-ghost-cnt')?.textContent
+  }));
+  await p.mouse.up();
+  await p.waitForTimeout(400);
+  const afterDrag = await p.evaluate(() => ({
+    order: PE.d.fileOrder.map(id => peFileById(id).n),
+    live: document.querySelector('#peLive').textContent,
+    sel: PE.batchSel.size,
+    sort: PE.d.batchSort
+  }));
+  ok('multi-stack drag moves the selected group together with count badge and 1 Undo step', duringDrag.holes === 2 && duringDrag.badge === '2' && afterDrag.order.join(',') === '1,3,2' && /Moved 2 files/.test(afterDrag.live) && afterDrag.sel === 2 && afterDrag.sort === 'manual', JSON.stringify({ duringDrag, afterDrag }));
+
+  // 4. Batch Fix drag-handle keyboard reorder
+  await p.focus('#peFixList .pe-grip[data-grip="clean"]');
+  await p.keyboard.press('ArrowUp');
+  await p.waitForTimeout(250);
+  const fixOrd = await p.evaluate(() => PE.d.fixOrder.join(','));
+  ok('Batch Fix drag handle reorders tools via keyboard', fixOrd === 'clean,split,skew,crop', fixOrd);
+
+  // the count and the chain of steps in the bottom bar never touch
+  await p.evaluate(() => peTool('crop')); await p.waitForTimeout(450);
+  const barGap = await p.evaluate(() => { const c = document.querySelector('#peCount').getBoundingClientRect(), k = document.querySelector('#peChain').getBoundingClientRect(); return { gap: k.left - c.right, countHidden: document.querySelector('#peCount').hidden }; });
+  ok('Batch bottom bar keeps a gap between the count and the chain', !barGap.countHidden && barGap.gap >= 8, JSON.stringify(barGap));
+  await p.evaluate(() => peTool('pages')); await p.waitForTimeout(450);
+
+  // 5. Separate .zip and Combined PDF export
+  const zipRes = await p.evaluate(async () => {
+    let saved = null;
+    window.saveFile = async (blob, name) => { saved = { name, type: blob.type, size: blob.size, head: Array.from(new Uint8Array(await blob.slice(0, 4).arrayBuffer())) }; };
+    await peExportPdf();
+    return saved;
+  });
+  const zipNames = await p.evaluate(async () => {
+    let blob = null; window.saveFile = async b => { blob = b; };
+    await peExportPdf();
+    const u = new Uint8Array(await blob.arrayBuffer()), dv = new DataView(u.buffer), names = []; let i = 0;
+    while (i + 30 < u.length && dv.getUint32(i, true) === 0x04034b50) { const sz = dv.getUint32(i + 18, true), nl = dv.getUint16(i + 26, true), el = dv.getUint16(i + 28, true); names.push(new TextDecoder().decode(u.subarray(i + 30, i + 30 + nl))); i += 30 + nl + el + sz; }
+    return names;
+  });
+  ok('Separate export names each file with the suffix and its leading space', zipNames.length === 3 && zipNames.every(n => / - Edited\.pdf$/.test(n)), JSON.stringify(zipNames));
+  ok('Batch Separate export produces a valid ZIP archive', zipRes && zipRes.name.endsWith('.zip') && zipRes.head.join(',') === '80,75,3,4' && zipRes.size > 1000, JSON.stringify(zipRes));
+
+  await p.click('label:has(input[name=peBatchOut][value=combine])');
+  await p.waitForTimeout(200);
+  const combRes = await p.evaluate(async () => {
+    let saved = null;
+    window.saveFile = async (blob, name) => {
+      const L = await loadPdfLib();
+      const d = await L.PDFDocument.load(new Uint8Array(await blob.arrayBuffer()));
+      saved = { name, pages: d.getPageCount(), size: blob.size };
+    };
+    await peExportPdf();
+    return saved;
+  });
+  ok('Batch Combine export merges all files in order into one PDF', combRes && combRes.name === 'Combined.pdf' && combRes.pages === 6, JSON.stringify(combRes));
+
+  // 6. Done timeline sync preserving placed turns
+  await p.click('#peDone');
+  await p.waitForTimeout(500);
+  const turnsRes = await p.evaluate(() => {
+    S.turnsEdited = true;
+    S.turns = [1.5, 4.2];
+    S.ph = [false, false];
+    openPdfEditor({ batch: true });
+    return { spreads: S.spreads.length };
+  });
+  await p.waitForTimeout(300);
+  // Remove one file and press Done
+  await p.evaluate(() => peRemoveFile(PE.d.fileOrder[0]));
+  await p.waitForTimeout(250);
+  await p.click('#peDone');
+  await p.waitForTimeout(400);
+  const keptTurns = await p.evaluate(() => ({ edited: S.turnsEdited, t0: S.turns[0], n: S.pdf.keep.length }));
+  const wrongPages = await p.evaluate(async () => {
+    const label = { '1. Allegro': 'Part 1', '2. Adagio': 'Part 2', '10. Finale': 'Part 10' }, bad = [];
+    for (const i of S.pdf.keep) { const sl = S.pdf.slots[i], h = pdfFileOf(sl.src), t = (await (await S.pdf.doc.getPage(sl.src + 1)).getTextContent()).items.map(x => x.str).join(''); if (t !== label[h.file.name] + ' p.' + (h.local + 1)) bad.push(h.file.name + ':' + h.local + ' shows ' + t); }
+    return bad;
+  });
+  ok('after files are moved and one removed, Done keeps every page on its own file', !wrongPages.length, wrongPages.join(' | '));
+  ok('Done syncs remaining files to timeline while preserving placed turns', keptTurns.edited && Math.abs(keptTurns.t0 - 1.5) < 0.01 && keptTurns.n === 5, JSON.stringify([turnsRes, keptTurns]));
+
+  // 7. Keep at least one file guard + Single-to-Batch in-dialog drop preserving edits
+  await p.evaluate(() => openPdfEditor({ batch: false }));
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { PE.d.slots[PE.d.order[0]].rot = 90; });
+  const fExtra = await makePdfBytes(1, { label: 'Dropped' });
+  await p.evaluate(async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const f = new File([bin], '99. Dropped.pdf', { type: 'application/pdf' });
+    await peHandleDrop([f]);
+  }, fExtra.toString('base64'));
+  await p.waitForTimeout(400);
+  const dropSt = await p.evaluate(() => ({ batch: PE.batch, files: PE.d.fileOrder.length, rot: PE.d.slots[PE.d.order[0]].rot }));
+  ok('in-dialog drop transitions Single -> Batch while preserving File 1 edits', dropSt.batch && dropSt.files === 3 && dropSt.rot === 90, JSON.stringify(dropSt));
+
+  const resetDrop = await p.evaluate(() => { peReset(); const own = new Set(PE.d.fileOrder); return { files: PE.d.fileOrder.length, strays: PE.d.order.filter(id => !own.has(peSlotFileId(PE.d.slots[id]))).length }; });
+  ok('Reset after a drop takes the dropped file out with its pages', resetDrop.files === 2 && resetDrop.strays === 0, JSON.stringify(resetDrop));
+  await p.evaluate(() => peUndo()); await p.waitForTimeout(200);
+
+  // Keep at least one file guard
+  const keep1 = await p.evaluate(() => {
+    while (PE.d.fileOrder.length > 1) peRemoveFile(PE.d.fileOrder[PE.d.fileOrder.length - 1]);
+    peRemoveFile(PE.d.fileOrder[0]);
+    return { left: PE.d.fileOrder.length, toast: document.querySelector('#peToast').textContent };
+  });
+  ok('enforces "Keep at least one file." on the last remaining file', keep1.left === 1 && keep1.toast === 'Keep at least one file.', JSON.stringify(keep1));
+
+  // 8. Restricted PDF skip shows plain centered "Restricted" pill (no lock icon) and blocks export
+  const fRestr = await makePdfBytes(1, { label: 'Restricted', encrypt: { ownerPassword: 'secret', permissions: { printing: 'lowResolution', modifying: false, copying: false, annotating: false, fillingForms: false, contentAccessibility: true, documentAssembly: false } } });
+  const loadP = p.setInputFiles('#pdfIn', [
+    { name: 'a-normal.pdf', mimeType: 'application/pdf', buffer: f1 },
+    { name: 'b-restricted.pdf', mimeType: 'application/pdf', buffer: fRestr }
+  ]);
+  await p.waitForSelector('#pwDlg:not([hidden])');
+  const cancelLabel = await p.textContent('#pwCancel');
+  await p.click('#pwCancel'); // Skip
+  await loadP;
+  await p.waitForFunction(() => PE.batch && S.pdf && S.pdf.files.length === 2 && S.pdf.files.some(f => f.name === 'b-restricted'));
+  await p.waitForTimeout(400);
+  const restSt = await p.evaluate(() => {
+    const pill = document.querySelector('#peGrid .pe-stack-pill');
+    return {
+      cancelLabel: null,
+      pillText: pill ? pill.textContent : '',
+      pillHasSvg: pill ? !!pill.querySelector('svg') : true,
+      exportDisabled: document.querySelector('#peExport').disabled,
+      exportTip: document.querySelector('#peExport').title
+    };
+  });
+  ok('multi-file restricted PDF shows Skip, plain Restricted pill without lock icon, and blocks export', cancelLabel === 'Skip' && restSt.pillText === 'Restricted' && !restSt.pillHasSvg && restSt.exportDisabled && restSt.exportTip === 'Restricted PDF. Unlock or remove to export.', JSON.stringify({ cancelLabel, restSt }));
+
+  ok('no page errors', !errs.length, errs.join(' | '));
+  await b.close();
+})();

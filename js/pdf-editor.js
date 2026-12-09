@@ -4,18 +4,56 @@
    Like the Audio Editor it works on a draft: Undo, Redo and Reset belong to the draft, Done applies it to the video in one step
    (the main Undo can take it back), and Cancel throws it away. The pages are the recipe described above.
    ==================================================================== */
-const PE = { d: null, undo: [], redo: [], drag: null, pending: null, hold: 0, focusId: null, mode: 'pages' };
-const peSnap = () => peCopy(PE.d);
-const peIncluded = () => PE.d.order.filter(id => !PE.d.slots[id].x).length;
+const PE_PROT_DEFAULT = { on: false, lock: 'edit', pw1: '', pw2: '', printing: 'highResolution', changes: 'none', copy: false, a11y: true };
+const PE_FIX_DEFAULT = ['split', 'clean', 'skew', 'crop'];
+const PE = { d: null, undo: [], redo: [], drag: null, pending: null, hold: 0, focusId: null, mode: 'pages', batch: false, files: [], activeFileId: null, batchSel: new Set(), batchAnchor: null, batchSkip: {}, wmMusicRun: 0 };
+const peCopyProt = p => Object.assign({}, PE_PROT_DEFAULT, p || {});
+const peSnap = () => {
+  const c = peCopy(PE.d);
+  c.fileOrder = (PE.d.fileOrder || PE.files.map(f => f.id)).slice();
+  c.fixOrder = (PE.d.fixOrder || PE_FIX_DEFAULT).slice();
+  c.batchOut = PE.d.batchOut || 'separate';
+  c.batchName = PE.d.batchName != null ? PE.d.batchName : ' - Edited';
+  c.batchSort = PE.d.batchSort || 'name-asc';
+  c.protect = peCopyProt(PE.d.protect);
+  return c;
+};
+const peFileById = id => PE.files.find(f => f.id === id) || null;
+const peSlotFileId = sl => { const hit = sl && pdfFileOf(sl.src, PE.files); return hit ? hit.file.id : (PE.files[0] && PE.files[0].id); };
+const peActiveOrder = () => {
+  if (!PE.d) return [];
+  if (!PE.batch && PE.files.length > 1 && PE.activeFileId != null) return PE.d.order.filter(id => peSlotFileId(PE.d.slots[id]) === PE.activeFileId);
+  return PE.d.order;
+};
+const peIncluded = () => peActiveOrder().filter(id => !PE.d.slots[id].x).length;
 const peBaseN = () => PE.addBase ? PE.addBase.n : S.pdf.n;
-const peIsIdentity = () => recipeSig(PE.d) === recipeSig(identityRecipe(peBaseN()));
+const peIsIdentity = () => {
+  const d = PE.d; if (!d) return true;
+  if (d.protect && d.protect.on) return false;
+  if (d.fixOrder && d.fixOrder.join() !== PE_FIX_DEFAULT.join()) return false;
+  if (PE.addBase && PE.addBase.fileOrder && d.fileOrder && d.fileOrder.join() !== PE.addBase.fileOrder.join()) return false;
+  return recipeSig(d) === recipeSig(identityRecipe(peBaseN()));
+};
 function pePush() { PE.undo.push(peSnap()); if (PE.undo.length > 80) PE.undo.shift(); PE.redo = []; }
 const PE_HIST = histPanel({ btn: 'peHistBtn', pop: 'peHist', list: 'peHistList', foot: 'peHistFoot', sum: 'peHistSum', sub: 'peHistSub', no: 'peHistNo', go: 'peHistGo', first: 'Opened',
   states: () => PE.undo.concat([PE.d], PE.redo.slice().reverse()), cur: () => PE.undo.length, label: peStepLabel, can: () => !!(PE.d && (PE.undo.length || PE.redo.length)),
-  apply: t => { const st = PE.undo.concat([PE.d], PE.redo.slice().reverse()); PE.undo = st.slice(0, t); PE.redo = st.slice(t + 1).reverse(); PE.d = st[t]; peRender(true); } });
-function peUndo() { const s = PE.undo.pop(); if (!s) return; PE.redo.push(peSnap()); PE.d = s; PE.rzPend = undefined; PE.rzShape = undefined; PE.wmSel = null; peRender(true); }
-function peRedo() { const s = PE.redo.pop(); if (!s) return; PE.undo.push(peSnap()); PE.d = s; PE.rzPend = undefined; PE.rzShape = undefined; peRender(true); }
-function peReset() { if (peIsIdentity() && !PE.hand.size) return; pePush(); PE.d = identityRecipe(peBaseN()); PE.hand.clear(); PE.handLast = null; peRender(true); if (PE.mode === 'crop') { peCropPaintAll(); if (PE.one != null) peOneFrame(); peActs(); } }          // the frames you drew in Manual go too, so the boxes return to their starting place
+  apply: t => { const st = PE.undo.concat([PE.d], PE.redo.slice().reverse()); PE.undo = st.slice(0, t); PE.redo = st.slice(t + 1).reverse(); PE.d = st[t]; peSyncFixDom(); peRender(true); } });
+function peUndo() { const s = PE.undo.pop(); if (!s) return; PE.redo.push(peSnap()); PE.d = s; PE.rzPend = undefined; PE.rzShape = undefined; PE.wmSel = null; peSyncFixDom(); peRender(true); }
+function peRedo() { const s = PE.redo.pop(); if (!s) return; PE.undo.push(peSnap()); PE.d = s; PE.rzPend = undefined; PE.rzShape = undefined; peSyncFixDom(); peRender(true); }
+function peReset() {
+  if (peIsIdentity() && !PE.hand.size) return;
+  pePush();
+  const base = identityRecipe(S.pdf.n);
+  base.fileOrder = (PE.addBase && PE.addBase.fileOrder ? PE.addBase.fileOrder.filter(id => peFileById(id)) : PE.files.map(f => f.id));
+  if (!base.fileOrder.length) base.fileOrder = PE.files.map(f => f.id);
+  { const own = new Set(base.fileOrder); base.order = base.order.filter(id => own.has(peSlotFileId(base.slots[id]))); }          // a file dropped in since the editor opened goes out with Reset, pages and all
+  base.fixOrder = PE_FIX_DEFAULT.slice();
+  base.batchOut = 'separate'; base.batchName = ' - Edited'; base.batchSort = 'name-asc';
+  base.protect = peCopyProt(null);
+  PE.d = base; PE.hand.clear(); PE.handLast = null; PE.batchSel.clear(); PE.batchSkip = {};
+  peSyncFixDom(); peRender(true);
+  if (PE.mode === 'crop') { peCropPaintAll(); if (PE.one != null) peOneFrame(); peActs(); }
+}          // the frames you drew in Manual go too, so the boxes return to their starting place
 /* a playful line takes the place of an editor's usual instructions, then is typed over by them and they stay */
 function edLead(which, quip, once, hold) {
   hold = hold || 4800;
@@ -39,16 +77,175 @@ function edLead(which, quip, once, hold) {
     }, hold);
   } else setTimeout(done, hold);
 }
-function openPdfEditor() {
+function openPdfEditor(opts) {
   if (!S.pdf) return;
   peClearStatus();
-  PE.d = recipeOf(); PE.splitSaid = ''; PE.cropFull = false; PE.waiting = false; PE.toastOn = false; PE.wmSel = null; PE.wipeShown = false; PE.undo = []; PE.redo = []; PE.drag = null; PE.pending = null; PE.mode = 'pages'; PE.view = 'pages'; PE.skewSeen = new Map(); PE.one = null; PE.oneSig = ''; PE.oneEr = ''; PE.erOn = false; PE.orig = true; PE.rzCustom = false; PE.rzPend = undefined; PE.chromed = false; PE.skip = new Set(); PE.splitSel = null; PE.cropMode = 'auto'; PE.hand = new Map(); PE.manTicks = false; PE.manSkip = null; PE.autoSkip = null; PE.handLast = null; PE.busy = false; PE.raw = new Map(); PE.full = new Map(); PE.cl = { bg: 1, sp: 1 }; PE.rawOne = null; PE.posWas = new Map(); PE.zm = { z: 1, x: 0, y: 0 }; PE.zmFor = null; peWipeSet(0.5);
+  const wantBatch = !!(opts && opts.batch);
+  if (!S.pdf.files || !S.pdf.files.length) {
+    S.pdf.files = [{ id: PDF_FILE_ID++, file: S.pdf.file, name: S.pdf.name, doc: S.pdf.doc, n: S.pdf.n, offset: 0, pw: S.pdf.pw, ph: S.pdf.ph, aspect0: S.pdf.aspect0, locked: !!S.pdf.locked, restricted: !!S.pdf.restricted, enc: !!S.pdf.enc, pass: '', ownerPass: '', wmMeta: null, wmOcgId: null, ocgPromise: null, lastModified: (S.pdf.file && S.pdf.file.lastModified) || 0 }];
+  }
+  PE.files = S.pdf.files.map(f => Object.assign({}, f, { done: false }));
+  PE.activeFileId = (opts && opts.fileId) || PE.files[0].id;
+  PE.addBase = { pdfObj: S.pdf, files: S.pdf.files.slice(), fileOrder: S.pdf.files.map(f => f.id), file: S.pdf.file, doc: S.pdf.doc, n: S.pdf.n, thumbs: S.thumbs.slice(), gen: S.pdf.gen || 0 };
+  PE.d = recipeOf();
+  PE.d.fileOrder = PE.files.map(f => f.id);
+  PE.d.fixOrder = (S.pdf.fixOrder || PE_FIX_DEFAULT).slice();
+  PE.d.batchOut = 'separate'; PE.d.batchName = ' - Edited'; PE.d.batchSort = 'name-asc';
+  PE.d.protect = peCopyProt(S.pdf.protect);
+  PE.batch = wantBatch; PE.batchSel = new Set(); PE.batchAnchor = null; PE.batchSkip = {};
+  PE.splitSaid = ''; PE.cropFull = false; PE.waiting = false; PE.toastOn = false; PE.wmSel = null; PE.wipeShown = false; PE.undo = []; PE.redo = []; PE.drag = null; PE.pending = null; PE.mode = 'pages'; PE.view = 'pages'; PE.skewSeen = new Map(); PE.one = null; PE.oneSig = ''; PE.oneEr = ''; PE.erOn = false; PE.orig = true; PE.rzCustom = false; PE.rzPend = undefined; PE.rzShape = undefined; PE.chromed = false; PE.skip = new Set(); PE.splitSel = null; PE.cropMode = 'auto'; PE.hand = new Map(); PE.manTicks = false; PE.manSkip = null; PE.autoSkip = null; PE.handLast = null; PE.busy = false; PE.raw = new Map(); PE.full = new Map(); PE.cl = { bg: 1, sp: 1 }; PE.rawOne = null; PE.posWas = new Map(); PE.zm = { z: 1, x: 0, y: 0 }; PE.zmFor = null; peWipeSet(0.5);
   [['peClBg', 1], ['peClSp', 1]].forEach(([n, v]) => document.querySelectorAll('input[name=' + n + ']').forEach(r => { r.checked = +r.value === v; }));
   document.querySelectorAll('input[name=peCropMode]').forEach(r => { r.checked = r.value === 'auto'; });
   document.querySelectorAll('#peBand .pe-tv').forEach(v => { v.hidden = v.dataset.tool !== 'pages'; v.classList.remove('sliding'); });
-  sheetShow($('#pdfDlg')); peRender(false); peTopFit(); $('#peDone').focus({ preventScroll: true });
+  peSyncFixDom();
+  peApplyBatchChrome(wantBatch, false);
+  sheetShow($('#pdfDlg')); peRender(false); peTopFit(); peRailSel(false); $('#peDone').focus({ preventScroll: true });
   if (!PE.fitBound) { PE.fitBound = true; let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (PE.d) { peTopFit(); peRailSel(false); peState(); } }, 120); }); window.addEventListener('resize', () => { if (PE.d && PE.one != null) peOneFit(); }); }  // peState: the bar's count is worded by the window's width (short on a phone), so it is worded again on resize
-  edIntro('pe');
+  if (!wantBatch) edIntro('pe');
+}
+/* Seamless FLIP title animation between "PDF Editor" and "PDF Batch Editor" (compositor-only transform + opacity) */
+function peTitleAnim(toBatch) {
+  const row = $('.pe-title-row'), back = $('#peBatchBack'), batchSp = $('.pe-t-batch'), edSp = $('.pe-t-ed');
+  if (!row || !back || !batchSp || !edSp) return;
+  row.querySelectorAll('.pe-title-ghost').forEach(g => g.remove());
+  [back, batchSp, edSp].forEach(el => { if (el.getAnimations) el.getAnimations().forEach(a => a.cancel()); });
+  const calm = reducedMotion() || !edSp.animate;
+  if (calm) { back.hidden = !toBatch; batchSp.hidden = !toBatch; return; }
+  const rowR = row.getBoundingClientRect(), ed0 = edSp.getBoundingClientRect();
+  if (toBatch) {
+    back.hidden = false; batchSp.hidden = false;
+    const ed1 = edSp.getBoundingClientRect(), dx = ed0.left - ed1.left;
+    const o = { duration: AE_MOVE_MS, easing: EASE_OUT };
+    if (Math.abs(dx) > 0.5) edSp.animate([{ transform: 'translateX(' + dx + 'px)' }, { transform: 'none' }], o);
+    back.animate([{ opacity: 0, transform: 'translateX(-12px)' }, { opacity: 1, transform: 'none' }], o);
+    batchSp.animate([{ opacity: 0, transform: 'translateX(-8px)' }, { opacity: 1, transform: 'none' }], o);
+  } else {
+    const rb0 = back.getBoundingClientRect(), bt0 = batchSp.getBoundingClientRect();
+    const mkGhost = (el, r) => {
+      const g = el.cloneNode(true); g.removeAttribute('id'); g.classList.add('pe-title-ghost'); g.setAttribute('aria-hidden', 'true');
+      g.style.left = (r.left - rowR.left) + 'px'; g.style.top = (r.top - rowR.top) + 'px'; g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+      if (el === batchSp) { const cs = getComputedStyle(el); g.style.font = cs.font; g.style.color = cs.color; g.style.lineHeight = cs.lineHeight; }
+      row.appendChild(g); return g;
+    };
+    const gb = rb0.width ? mkGhost(back, rb0) : null, gt = bt0.width ? mkGhost(batchSp, bt0) : null;
+    back.hidden = true; batchSp.hidden = true;
+    const ed1 = edSp.getBoundingClientRect(), dx = ed0.left - ed1.left;
+    const o = { duration: AE_MOVE_MS, easing: EASE_OUT };
+    if (Math.abs(dx) > 0.5) edSp.animate([{ transform: 'translateX(' + dx + 'px)' }, { transform: 'none' }], o);
+    [gb, gt].filter(Boolean).forEach(g => { const a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: Math.round(AE_MOVE_MS * 0.55), easing: EASE_OUT, fill: 'forwards' }); a.onfinish = a.oncancel = () => g.remove(); });
+  }
+}
+function peApplyBatchChrome(on, animate) {
+  const dlg = $('#pdfDlg'), dimTab = document.querySelector('#peRail .pe-tab[data-tool="dim"]');
+  dlg.classList.toggle('batch', !!on);
+  $('#peBatchBtn').hidden = !!on;
+  if (animate) peTitleAnim(!!on); else { $('#peBatchBack').hidden = !on; $('.pe-t-batch').hidden = !on; }
+  const lead = $('#peLead');
+  if (lead) { edLeadStop('pe'); lead.textContent = on ? tx('pe.batch.sub') : (lead.dataset.normal || 'Arrange, fix, and finish your pages.'); }
+  const addSub = $('#peAddSub');
+  if (addSub) addSub.textContent = on ? tx('pe.batch.arrange.sub') : 'Drag to reorder. Click to leave out.';
+  const sCards = $('#peViewAdd .pe-cards'), bCards = $('#peBatchCards');
+  if (sCards) sCards.hidden = !!on;
+  if (bCards) bCards.hidden = !on;
+  if (dimTab) dimTab.hidden = !!on;
+  document.querySelectorAll('#peFixList .pe-grip').forEach(g => { g.hidden = !on; });
+  const expSpan = $('#peExport span');
+  if (expSpan) expSpan.textContent = on ? (PE.d && PE.d.batchOut === 'combine' ? 'Export PDF' : 'Export PDFs') : 'Export PDF';
+  // Crop Manual is locked in Batch mode
+  const handRadio = document.querySelector('input[name=peCropMode][value=hand]');
+  if (handRadio) {
+    const lab = handRadio.closest('label');
+    if (on) {
+      if (PE.cropMode === 'hand') { PE.cropMode = 'auto'; const autoR = document.querySelector('input[name=peCropMode][value=auto]'); if (autoR) autoR.checked = true; }
+      lab.classList.add('dim'); handRadio.setAttribute('aria-disabled', 'true'); lab.title = tx('pe.why.crop.manual');
+    } else {
+      lab.classList.remove('dim'); handRadio.removeAttribute('aria-disabled'); lab.removeAttribute('title');
+    }
+  }
+}
+function peSetBatch(on, fileId) {
+  if (!PE.d) return;
+  on = !!on;
+  if (on && PE.mode === 'dim') {
+    // Switching to Batch while on Dim: fall back to Arrange before hiding Dim
+    PE.one = null; PE.oneAuto = false; PE.erOn = false;
+    PE.mode = 'pages'; PE.view = 'pages';
+    $('#peWin').dataset.mode = 'pages';
+    document.querySelectorAll('#peBand .pe-tv').forEach(v => { v.hidden = v.dataset.tool !== 'pages'; v.classList.remove('sliding'); });
+    document.querySelectorAll('#peRail .pe-tab').forEach(b => { const act = b.dataset.tool === 'pages'; b.classList.toggle('on', act); b.setAttribute('aria-pressed', String(act)); });
+    $('#peRailName').textContent = 'Arrange';
+    peBtnPlace(); peTopFit('pages');
+  }
+  if (on) {
+    PE.one = null; PE.oneAuto = false; PE.erOn = false;
+  } else if (fileId != null && peFileById(fileId)) {
+    PE.activeFileId = fileId;
+  } else if (!peFileById(PE.activeFileId) && PE.d.fileOrder && PE.d.fileOrder.length) {
+    PE.activeFileId = PE.d.fileOrder[0];
+  }
+  PE.batch = on;
+  peApplyBatchChrome(on, true);
+  peTopFit(PE.mode);
+  peRailSel(false);
+  peRender(false);
+}
+function peSyncFixDom() {
+  const list = $('#peFixList'); if (!list || !PE.d || !PE.d.fixOrder) return;
+  PE.d.fixOrder.forEach(k => { const row = list.querySelector('.pe-tab-row[data-fix="' + k + '"]'); if (row) list.appendChild(row); });
+}
+function peFixReorder(key, dir) {
+  if (!PE.d || !PE.batch) return;
+  const ord = PE.d.fixOrder.slice(), i = ord.indexOf(key), j = i + dir;
+  if (i < 0 || j < 0 || j >= ord.length) return;
+  const list = $('#peFixList'), rows = Array.from(list.children), was = new Map(rows.map(r => [r, r.getBoundingClientRect()]));
+  pePush();
+  ord.splice(i, 1); ord.splice(j, 0, key); PE.d.fixOrder = ord;
+  peSyncFixDom();
+  if (!reducedMotion()) {
+    Array.from(list.children).forEach(r => {
+      const b = was.get(r), a = r.getBoundingClientRect(), dy = b ? b.top - a.top : 0;
+      if (Math.abs(dy) > 0.5 && r.animate) r.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], peRollT());
+    });
+  }
+  peRailSel(true); peState();
+  $('#peLive').textContent = 'Moved ' + ({ split: 'Split spreads', clean: 'Clean', skew: 'Re-kilter', crop: 'Crop' }[key] || key) + ' to position ' + (j + 1) + ' of ' + ord.length;
+}
+function peBatchSyncOrder() {
+  if (!PE.d || !PE.d.fileOrder) return;
+  const byFile = new Map(); PE.d.fileOrder.forEach(fid => byFile.set(fid, []));
+  PE.d.order.forEach(id => { const fid = peSlotFileId(PE.d.slots[id]); if (byFile.has(fid)) byFile.get(fid).push(id); });
+  PE.d.order = PE.d.fileOrder.flatMap(fid => byFile.get(fid) || []);
+}
+function peBatchSort(kind) {
+  if (!PE.d || !PE.batch || kind === 'manual') return;
+  const ord = PE.d.fileOrder.slice(), cmp = (a, b) => (typeof AUD_COLL !== 'undefined' ? AUD_COLL.compare(a, b) : String(a).localeCompare(String(b)));
+  ord.sort((ia, ib) => {
+    const fa = peFileById(ia), fb = peFileById(ib); if (!fa || !fb) return 0;
+    if (kind === 'name-asc') return cmp(fa.name, fb.name);
+    if (kind === 'name-desc') return cmp(fb.name, fa.name);
+    if (kind === 'mod-desc') return (fb.lastModified || 0) - (fa.lastModified || 0) || cmp(fa.name, fb.name);
+    if (kind === 'mod-asc') return (fa.lastModified || 0) - (fb.lastModified || 0) || cmp(fa.name, fb.name);
+    if (kind === 'pages') return fb.n - fa.n || cmp(fa.name, fb.name);
+    return 0;
+  });
+  if (ord.join() === PE.d.fileOrder.join() && PE.d.batchSort === kind) return;
+  pePush();
+  PE.d.fileOrder = ord; PE.d.batchSort = kind; peBatchSyncOrder();
+  peRender(true);
+}
+function peBatchChain() {
+  const el = $('#peChain'); if (!el || !PE.d) return;
+  const d = PE.d, steps = [];
+  const names = { split: 'Split spreads', clean: 'Clean', skew: 'Re-kilter', crop: 'Crop' };
+  const activeSlots = d.order.map(id => d.slots[id]).filter(s => s && !s.x);
+  (d.fixOrder || PE_FIX_DEFAULT).forEach(k => {
+    const on = k === 'split' ? activeSlots.some(s => s.half) : k === 'clean' ? activeSlots.some(peCleaned) : k === 'skew' ? activeSlots.some(peTilted) : activeSlots.some(s => s.crop && !s.half);
+    if (on) steps.push('<b>' + names[k] + '</b>');
+  });
+  if (d.size) steps.push('<b>Re-size</b>');
+  if (d.wm && d.wm.on && (d.wm.text || '').trim()) steps.push('<b>Watermark</b>');
+  if (d.protect && d.protect.on) steps.push('<b>Protect</b>');
+  el.innerHTML = steps.length ? 'Runs ' + steps.join(' → ') : 'No changes yet';
 }
 /* Resize is a tool too: pick a size and the whole document changes at once (pages are scaled up as far as they fit, never cut off). */
 const peAspect = () => PE.d ? recipeAspect(PE.d) : S.pdf.aspect0;
@@ -86,16 +283,38 @@ function peRustle(grid) {                          // a quick wave runs down the
 }
 /* the tool list: one tool at a time, each with its own window head (title, what it does, its buttons) and options above the pages */
 const PE_TICK = new Set(['wm', 'split', 'clean', 'skew', 'crop']);          // in these the round tick means "this page gets the tool"
-const peOrder = () => { const o = railOrder('#peRail [data-tool]'); return o.length ? o : ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm']; };
+const peOrder = () => {
+  const o = railOrder('#peRail [data-tool]:not([hidden])');
+  if (o.length) return o;
+  const all = ['pages', 'split', 'clean', 'skew', 'crop', 'dim', 'resize', 'wm', 'protect'];
+  return PE.batch ? all.filter(t => t !== 'dim') : all;
+};
 const peTickMode = () => PE_TICK.has(PE.mode);
 const peWmSel = id => PE.d.wm.on ? !PE.d.slots[id].nw : !PE.wmSel || PE.wmSel.has(id);          // the watermark's tick: where it is on, the page has it; before it is added, the page will get it
+const peBatchFileTicked = (fid, mode) => {
+  const f = peFileById(fid); if (!f || f.restricted) return false;
+  const skip = PE.batchSkip[mode || PE.mode];
+  return !(skip && skip.has(fid));
+};
 const peTicked = id => { const sl = PE.d.slots[id]; return !sl.x && (PE.mode === 'wm' ? peWmSel(id) : PE.mode === 'split' ? !!(PE.splitSel && PE.splitSel.has(id)) : !PE.skip.has(id)); };
-const peNoTicks = m => m === 'dim';          // Dim works on a page itself: no ticks, no main button, no page selection in the bar
-const peTargets = () => PE.d.order.filter(id => !PE.d.slots[id].x && (peNoTicks(PE.mode) || (PE.mode === 'crop' && peHandMode()) || !PE.skip.has(id)));          // Dim has no ticks, and neither has Manual: any page can be opened and drawn on
+const peNoTicks = m => m === 'dim' || m === 'protect';          // Dim and Protect have no ticks in the grid
+const peTargets = () => {
+  if (PE.batch) {
+    const fids = new Set((PE.d.fileOrder || []).filter(fid => peBatchFileTicked(fid, PE.mode)));
+    return PE.d.order.filter(id => !PE.d.slots[id].x && fids.has(peSlotFileId(PE.d.slots[id])));
+  }
+  return peActiveOrder().filter(id => !PE.d.slots[id].x && (peNoTicks(PE.mode) || (PE.mode === 'crop' && peHandMode()) || !PE.skip.has(id)));
+};          // Dim has no ticks, and neither has Manual: any page can be opened and drawn on
 const peN = (n, one, many) => n + ' ' + (n === 1 ? one || 'page' : many || 'pages');
 /* a spread is a page wider than tall (by the part a crop keeps); known once its shape has been read (null until then). Halves of a split page never are */
 const peSpread = sl => { if (sl.half) return false; const a = PE.asp && PE.asp.get(sl.src); if (a == null) return null; const c = sl.crop, r = c ? (c[2] - c[0]) / (c[3] - c[1]) : 1, q = ((sl.rot || 0) % 180 ? 1 / a : a) * ((sl.rot || 0) % 180 ? 1 / r : r); return q > 1.15; };
-const peSplitIds = () => PE.d.order.filter(id => !PE.d.slots[id].x && !PE.d.slots[id].half && PE.splitSel && PE.splitSel.has(id));
+const peSplitIds = () => {
+  if (PE.batch) {
+    const fids = new Set((PE.d.fileOrder || []).filter(fid => peBatchFileTicked(fid, 'split')));
+    return PE.d.order.filter(id => !PE.d.slots[id].x && !PE.d.slots[id].half && fids.has(peSlotFileId(PE.d.slots[id])) && peSpread(PE.d.slots[id]));
+  }
+  return peActiveOrder().filter(id => !PE.d.slots[id].x && !PE.d.slots[id].half && PE.splitSel && PE.splitSel.has(id));
+};
 async function peSpreadScan() {
   const d = PE.d; if (!PE.splitSel) peProg('', 0);
   for (const id of d.order) { const sl = d.slots[id]; if (PE.asp && PE.asp.has(sl.src)) continue; try { await peAspectOf(sl); } catch (e) {} if (PE.d !== d) return; }
@@ -104,11 +323,12 @@ async function peSpreadScan() {
   if (PE.mode === 'split') peState();
 }
 function peTool(name) {
+  if (name === 'dim' && PE.batch) return;
   if (name === PE.mode || PE.drag) return;
-  const redraw = PE.mode === 'crop' || name === 'crop' || PE.mode === 'dim' || name === 'dim' || PE.one != null, dir = peOrder().indexOf(name) > peOrder().indexOf(PE.mode) ? 1 : -1;          // only Crop draws the cards differently, so every other switch keeps them as they are
+  const redraw = !PE.batch && (PE.mode === 'crop' || name === 'crop' || PE.mode === 'dim' || name === 'dim' || PE.one != null), dir = peOrder().indexOf(name) > peOrder().indexOf(PE.mode) ? 1 : -1;          // only Crop draws the cards differently, so every other switch keeps them as they are
   const snap = redraw ? peBodySnap() : null;          // a copy is only needed when the pictures change; a still grid needs no second image
   peClearStatus(); peToast(''); PE.splitSaid = ''; PE.cropFull = false;
-  PE.mode = name; peCropTicks(); PE.one = null; PE.oneAuto = false; PE.erOn = false; if (name === 'crop' && peHandMode()) { const t = peTargets(); if (t.length) { PE.one = t[0]; PE.oneAuto = true; } } /* Manual draws on one page, so coming back to Crop in Manual opens the first one again, as the Manual switch does */ PE.rzPend = undefined; PE.rzShape = undefined; if (name === 'resize') PE.rzCustom = false;
+  PE.mode = name; peCropTicks(); PE.one = null; PE.oneAuto = false; PE.erOn = false; if (!PE.batch && name === 'crop' && peHandMode()) { const t = peTargets(); if (t.length) { PE.one = t[0]; PE.oneAuto = true; } } /* Manual draws on one page, so coming back to Crop in Manual opens the first one again, as the Manual switch does */ PE.rzPend = undefined; PE.rzShape = undefined; if (name === 'resize') PE.rzCustom = false;
   if (redraw) peRender(false); else peState();
   peBodySlide(snap, dir);
   if (name === 'split') peSpreadScan();
@@ -175,7 +395,7 @@ function peTopFit(tool) {
   peBtnPlace();          // the tool's button is where it will be (the bar or the head) before the band is measured
   const t = tool || PE.view || PE.mode, v = band.querySelector('.pe-tv[data-tool="' + t + '"]'); if (!v) return;
   const was = v.hidden, hid = Array.from(v.querySelectorAll('.pe-notice[hidden]')); v.hidden = false; hid.forEach(n => { n.hidden = false; }); v.classList.add('measure'); const h = v.offsetHeight; v.classList.remove('measure'); hid.forEach(n => { n.hidden = true; }); v.hidden = was;          // measured on its own, with a note that may appear counted
-  PE.bandH = h; band.style.height = h && h <= Math.max(200, $('#peWin').offsetHeight * 0.42) ? h + 'px' : '';
+  PE.bandH = h; band.style.height = (t === 'protect') ? '' : (h && h <= Math.max(200, $('#peWin').offsetHeight * 0.42) ? h + 'px' : '');
 }
 /* Split spreads says plainly what it found */
 function peSplitNote() {          // what Split found is said once, as a toast over the pages (the scan itself is the wait pill)
@@ -186,7 +406,7 @@ function peSplitNote() {          // what Split found is said once, as a toast o
 }
 /* a greyed main button says why on its tool's status line; the line goes when the button is enabled (a message the tool set itself is left alone) */
 /* a reason goes on the status line only when the user can fix it and nothing else on screen says it; these belong on the greyed button's tooltip, whichever call sends them */
-const PE_WHY_TIP = new Set(['pe.why.page', 'pe.why.choose', 'pe.why.draw', 'pe.why.cleaned', 'pe.why.cropped', 'pe.why.spread', 'pe.why.level', 'pe.why.resize']);
+const PE_WHY_TIP = new Set(['pe.why.page', 'pe.why.choose', 'pe.why.draw', 'pe.why.cleaned', 'pe.why.cropped', 'pe.why.spread', 'pe.why.level', 'pe.why.resize', 'pe.why.password']);
 function peTip(sel, key) {          // a greyed button's tooltip: set from a reason, cleared when the reason goes
   const b = typeof sel === 'string' ? $(sel) : sel; if (!b) return;
   if (key) { b.title = tx(key); b.dataset.tipWhy = '1'; } else if (b.dataset.tipWhy) { b.title = ''; delete b.dataset.tipWhy; }
@@ -214,9 +434,69 @@ function peActs() {
   }
   else if (PE.mode === 'split') { const none = !peSplitIds().length; set('#peSplitGo', none); peWhy('#peSplitStatus', none ? 'pe.why.spread' : ''); }
   else if (PE.mode === 'resize') { const off = !((PE.rzPend !== undefined && !rzSame(PE.rzPend, d.size)) || (PE.rzShape !== undefined && rzShown())); set('#peRzGo', off); peTip('#peRzGo', off ? 'pe.why.resize' : ''); }
-  else if (PE.mode === 'wm') { const on = !!d.wm.on; peApplyBtn('#peWmAdd', !d.order.some(id => !d.slots[id].x && peWmSel(id)), on); }
-  else if (PE.mode === 'crop') { const hand = peHandMode(), ids = peCropIds(), u = new Map(), mm = hand ? peManualPlan() : null, qs = hand ? [] : ids.map(id => peCropBox(id, u)), done = hand ? mm.size > 0 && [...mm].every(([id, b]) => String(peRound(b)) === String(d.slots[id].crop || '')) : ids.length && qs.every((q, i) => q && (!q.box || String(peRound(q.box)) === String(d.slots[ids[i]].crop || ''))); peCropNote(qs); const none = hand ? !mm.size : !ids.length; peApplyBtn('#peCropAuto', none || PE.cropShown, done && !none); $('#peCropPad').disabled = busy || !!PE.cropShown; peWhy('#peCropStatus', none ? (hand ? 'pe.why.draw' : 'pe.why.page') : '', ''); }
-  else if (PE.mode === 'pages') { const why = pdfWhy(); set('#peAddGo', !!why); $('#peAddGo').title = why; $('#peAddAt').disabled = busy || !!why; }
+  else if (PE.mode === 'wm') {
+    const on = !!d.wm.on;
+    const any = PE.batch ? (d.fileOrder || []).some(fid => peBatchFileTicked(fid, 'wm')) : peActiveOrder().some(id => !d.slots[id].x && peWmSel(id));
+    peApplyBtn('#peWmAdd', !any, on);
+  }
+  else if (PE.mode === 'protect') {
+    const pr = d.protect || PE_PROT_DEFAULT, same = pr.lock === 'both' && pr.pw1 && pr.pw2 && pr.pw1 === pr.pw2;
+    const ok = pr.lock === 'both' ? (!!pr.pw1 && !!pr.pw2 && !same) : !!pr.pw1;
+    peApplyBtn('#peProtGo', !ok, !!pr.on);
+    peWhy('#peProtStatus', !ok ? 'pe.why.password' : '', !ok ? 'pe.why.password' : '');
+  }
+  else if (PE.mode === 'crop') { const hand = !PE.batch && peHandMode(), ids = peCropIds(), u = new Map(), mm = hand ? peManualPlan() : null, qs = hand || PE.batch ? [] : ids.map(id => peCropBox(id, u)), done = hand ? mm.size > 0 && [...mm].every(([id, b]) => String(peRound(b)) === String(d.slots[id].crop || '')) : ids.length && (PE.batch ? ids.every(id => d.slots[id].crop && !d.slots[id].half) : qs.every((q, i) => q && (!q.box || String(peRound(q.box)) === String(d.slots[ids[i]].crop || '')))); if (!PE.batch) peCropNote(qs); const none = hand ? !mm.size : !ids.length; peApplyBtn('#peCropAuto', none || PE.cropShown, done && !none); $('#peCropPad').disabled = busy || !!PE.cropShown; peWhy('#peCropStatus', none ? (hand ? 'pe.why.draw' : 'pe.why.page') : '', ''); }
+  else if (PE.mode === 'pages') {
+    if (PE.batch) { set('#peAddGo', false); $('#peAddGo').title = ''; $('#peAddGo').textContent = 'Add PDFs'; }
+    else { const why = pdfWhy(); set('#peAddGo', !!why); $('#peAddGo').title = why; $('#peAddAt').disabled = busy || !!why; const k = (document.querySelector('input[name=peAddKind]:checked') || {}).value || 'blank'; $('#peAddGo').textContent = k === 'pdf' ? 'Choose PDF…' : 'Insert'; }
+  }
+}
+function peProtRefresh() {
+  if (!PE.d) return;
+  const pr = PE.d.protect || (PE.d.protect = peCopyProt(null));
+  document.querySelectorAll('input[name=peProtLock]').forEach(r => { r.checked = r.value === pr.lock; });
+  const sgL = $('#peProtLock'); if (sgL && sgL._place) sgL._place(false);
+  $('#peProtPw1L').textContent = pr.lock === 'both' ? 'Open password' : 'Password';
+  $('#peProtPw2G').hidden = pr.lock !== 'both';
+  if (document.activeElement !== $('#peProtPw1')) $('#peProtPw1').value = pr.pw1 || '';
+  if (document.activeElement !== $('#peProtPw2')) $('#peProtPw2').value = pr.pw2 || '';
+  const same = pr.lock === 'both' && !!pr.pw1 && !!pr.pw2 && pr.pw1 === pr.pw2;
+  foldSet('#peProtWarnFold', same);
+  const permCard = $('#peProtPermCard'), openOnly = pr.lock === 'open';
+  permCard.classList.toggle('dim', openOnly);
+  permCard.inert = openOnly;
+  permCard.querySelectorAll('input, select').forEach(el => { el.disabled = openOnly; });
+  document.querySelectorAll('input[name=peProtPrint]').forEach(r => { r.checked = r.value === pr.printing; });
+  const sgP = $('#peProtPrint'); if (sgP && sgP._place) sgP._place(false);
+  $('#peProtChg').value = pr.changes || 'none';
+  $('#peProtCopy').checked = !!pr.copy;
+  $('#peProtA11y').checked = pr.a11y !== false;
+  if (PE.mode === 'protect') peTopFit('protect');
+}
+async function peWmEnsureMusic(ids) {
+  const d = PE.d; if (!d || !d.wm || !d.wm.musicOnly) return;
+  const run = ++PE.wmMusicRun;
+  const targetIds = ids || d.order.filter(id => !d.slots[id].x && peWmSel(id));
+  const todo = targetIds.filter(id => d.slots[id] && slotHasMusic(d.slots[id]) === null);
+  if (todo.length) {
+    peProg('#peWmAdd', 0);
+    let done = 0;
+    const queue = todo.slice();
+    await Promise.all(Array.from({ length: Math.min(SYS.lanes(), queue.length) }, async (_, lane) => {
+      while (queue.length && run === PE.wmMusicRun && PE.d === d) {
+        const id = queue.shift(), sl = d.slots[id]; if (!sl) continue;
+        try { await detectSlotMusic(sl, id, lane); } catch (e) {}
+        done++;
+        if (run === PE.wmMusicRun && PE.d === d) peProg('#peWmAdd', Math.round(done / todo.length * 100));
+      }
+    }));
+    if (run !== PE.wmMusicRun || PE.d !== d) return;
+    peProg('#peWmAdd', null);
+  }
+  if (run !== PE.wmMusicRun || PE.d !== d) return;
+  const anyMusic = targetIds.some(id => d.slots[id] && slotHasMusic(d.slots[id]) === true);
+  if (targetIds.length && !anyMusic && d.wm.on) peToast(tx('pe.wm.nomusic'));
+  peRepaint();
 }
 const peIsIdentityOrder = () => { const d = PE.d; return d.order.every((id, i) => id === i && !d.slots[id].x && !d.slots[id].rot && !d.slots[id].c && !d.slots[id].half); };
 /* in the narrow layout the tool's main button sits in the tool bar beside its name, as the Audio Editor's Bypass and Match gain do; wider, it stays in the tool's head */
@@ -256,29 +536,99 @@ function peAddWhy(e, which) {
 }
 async function peAdd(kind, file) {
   const d = PE.d, L = await loadPdfLib().catch(() => null); if (!L) { peToast(tx('pe.offline'), 'long'); return; }
+  const af = peFileById(PE.activeFileId) || PE.files[0]; if (!af) return;
   peLock(true); peProg('#peAddGo', 0);
   try {
-    const { PDFDocument } = L, base = await PDFDocument.load(new Uint8Array(await S.pdf.file.arrayBuffer()), { ignoreEncryption: true }), n0 = S.pdf.n; let added = 0; peProg('#peAddGo', 25);
-    const at = $('#peAddAt').value, i0 = at === 'end' ? d.order.length : at === 'start' ? 0 : d.order.indexOf(+at) + 1, nb = d.order[i0 - 1] ?? d.order[0], nbSl = d.slots[nb], nbSrc = nbSl && nbSl.src < n0 ? nbSl.src : 0;          // a blank page is made like the page before it
+    const { PDFDocument } = L, loadOpts = af.ownerPass ? { password: af.ownerPass } : { ignoreEncryption: true };
+    const base = await PDFDocument.load(new Uint8Array(await af.file.arrayBuffer()), loadOpts), n0 = af.n; let added = 0; peProg('#peAddGo', 25);
+    const activeOrd = peActiveOrder(), at = $('#peAddAt').value;
+    const localPos = at === 'end' ? activeOrd.length : at === 'start' ? 0 : activeOrd.indexOf(+at) + 1;
+    const i0 = at === 'end' ? (activeOrd.length ? d.order.indexOf(activeOrd[activeOrd.length - 1]) + 1 : d.order.length) : at === 'start' ? (activeOrd.length ? d.order.indexOf(activeOrd[0]) : 0) : d.order.indexOf(+at) + 1;
+    const nb = activeOrd[localPos - 1] ?? activeOrd[0], nbSl = d.slots[nb], nbLocal = nbSl ? nbSl.src - af.offset : 0, nbSrc = nbLocal >= 0 && nbLocal < n0 ? nbLocal : 0;
     if (kind === 'blank') { const ref = base.getPage(nbSrc), vb = pdfVisibleBox(ref), side = ((ref.getRotation().angle || 0) % 180) !== 0; base.addPage(side ? [vb.height, vb.width] : [vb.width, vb.height]); added = 1; }
     else { let other; try { other = await PDFDocument.load(new Uint8Array(await file.arrayBuffer())); } catch (e) { peToast(peAddWhy(e, 'That'), 'long'); return; } const pgs = await base.copyPages(other, other.getPageIndices()); pgs.forEach(p => base.addPage(p)); added = pgs.length; }
-    peProg('#peAddGo', 50); const bytes = await base.save(); peProg('#peAddGo', 75); const nf = new File([bytes], S.pdf.file.name, { type: 'application/pdf' }), lib = await getPdfjs(), doc = await lib.getDocument({ data: bytes.slice() }).promise;
+    peProg('#peAddGo', 50); const bytes = await base.save(); peProg('#peAddGo', 75); const nf = new File([bytes], af.file.name, { type: 'application/pdf' }), lib = await getPdfjs(), doc = await lib.getDocument({ data: bytes.slice() }).promise;
     if (!PE.d || PE.d !== d) { try { doc.destroy(); } catch (e) {} return; }
-    if (!PE.addBase) PE.addBase = { file: S.pdf.file, doc: S.pdf.doc, n: S.pdf.n, thumbs: S.thumbs.slice(), gen: S.pdf.gen || 0 };
-    S.pdf.file = nf; S.pdf.doc = doc; S.pdf.n = n0 + added; S.pdf.gen = (S.pdf.gen || 0) + 1; VT.clear(); VTpending.clear(); PEA.cache.clear(); PE.asp = null;
-    while (S.thumbs.length < S.pdf.n) S.thumbs.push(null); makeThumbs(loadToken);
+    const oldEnd = af.offset + af.n;
+    const newEntry = Object.assign({}, af, { file: nf, doc, n: n0 + added });
+    const fIdx = PE.files.indexOf(af);
+    PE.files[fIdx] = newEntry;
+    recomputePdfOffsets(PE.files);
+    // Shift src indices of any slots belonging to files after fIdx
+    d.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; });
+    PE.undo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
+    PE.redo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
+    S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, newEntry); S.pdf.gen = (S.pdf.gen || 0) + 1;
+    VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear(); PE.asp = null;
+    S.thumbs.splice(oldEnd, 0, ...new Array(added).fill(null)); makeThumbs(loadToken);
     pePush();
-    const like = kind === 'blank' && nbSl ? nbSl : null;          // the blank page takes the neighbor's turn and crop, so it ends up the same size on the page as the pages around it
-    for (let i = 0; i < added; i++) { const ni = d.slots.length; d.slots.push({ src: n0 + i, rot: like ? like.rot || 0 : 0, x: false, c: false, nw: false, crop: like && like.crop ? like.crop.slice() : null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' }); d.order.splice(i0 + i, 0, ni); }
-    PE.focusId = d.order[i0]; PE.rustle = true; peRender(true); peAddFill(); peProg('#peAddGo', 100); await new Promise(r => setTimeout(r, 260));          // the first new page is brought into view
+    const like = kind === 'blank' && nbSl ? nbSl : null;
+    for (let i = 0; i < added; i++) { const ni = d.slots.length; d.slots.push({ src: newEntry.offset + n0 + i, rot: like ? like.rot || 0 : 0, x: false, c: false, nw: false, blank: kind === 'blank', crop: like && like.crop ? like.crop.slice() : null, dim: null, er: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' }); d.order.splice(i0 + i, 0, ni); }
+    PE.focusId = d.order[i0]; PE.rustle = true; peRender(true); peAddFill(); peProg('#peAddGo', 100); await new Promise(r => setTimeout(r, 260));
   } catch (e) { console.error(e); peToast(peAddWhy(e, 'This'), 'long'); }
   finally { peProg('#peAddGo', null); peLock(false); }
 }
-/* leaving the editor without Done puts the original file back; with Done the joined copy stays */
+/* In-dialog drop & Add PDFs: append natural-sorted PDFs to PE.files, preserving all existing edits, and enter Batch mode */
+async function peHandleDrop(files) {
+  if (!PE.d) return;
+  const list = Array.from(files || []).filter(f => classify(f) === 'pdf');
+  if (!list.length) { peToast(tx('app.badfile'), 'long'); return; }
+  if (list.length > 1 && typeof AUD_COLL !== 'undefined') list.sort((a, b) => AUD_COLL.compare(a.name || '', b.name || ''));
+  peLock(true); peProg('#peAddGo', 0);
+  try {
+    const added = []; let skipped = 0;
+    for (let i = 0; i < list.length; i++) {
+      const entry = await openOnePdfFile(list[i], true, null);
+      if (!PE.d) { added.forEach(x => { try { x.doc.destroy(); } catch (e) {} }); return; }
+      if (!entry || entry.skipped) { if (entry && entry.skipped) skipped++; continue; }
+      added.push(entry);
+      peProg('#peAddGo', Math.round((i + 1) / list.length * 100));
+    }
+    if (!added.length) {
+      if (skipped) peToast(tx(skipped === 1 ? 'pdf.skipped.one' : 'pdf.skipped.many', { n: skipped }), 'long');
+      return;
+    }
+    pePush();
+    const d = PE.d;
+    let off = recomputePdfOffsets(PE.files);
+    added.forEach(entry => {
+      entry.offset = off;
+      PE.files.push(entry);
+      d.fileOrder.push(entry.id);
+      for (let p = 0; p < entry.n; p++) {
+        const ni = d.slots.length;
+        d.slots.push({ src: off + p, rot: 0, x: false, c: false, nw: false, blank: false, crop: null, dim: null, er: null, skew: 0, vskew: 0, warp: 0, bg: 0, sp: 0, half: '' });
+        d.order.push(ni);
+      }
+      off += entry.n;
+      while (S.thumbs.length < off) S.thumbs.push(null);
+    });
+    S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, PE.files[0]); S.pdf.gen = (S.pdf.gen || 0) + 1;
+    VT.clear(); VTpending.clear(); PEA.cache.clear(); PE.asp = null;
+    makeThumbs(loadToken);
+    if (!PE.batch) peSetBatch(true); else peRender(true);
+    const msg = added.length === 1 ? tx('pe.batch.added.one', { name: added[0].name }) : tx('pe.batch.added.many', { n: added.length });
+    peToast(msg + (skipped ? ' ' + tx(skipped === 1 ? 'pdf.skipped.one' : 'pdf.skipped.many', { n: skipped }) : ''));
+  } catch (e) { console.error(e); peToast(peAddWhy(e, 'That'), 'long'); }
+  finally { peProg('#peAddGo', null); peLock(false); }
+}
+/* leaving the editor without Done puts the original files back cleanly without destroying untouched sibling PDFDocumentProxy instances */
 function peAddSettle(keep) {
   const b = PE.addBase; if (!b) return; PE.addBase = null;
-  if (keep) { try { b.doc.destroy(); } catch (e) {} return; }
-  try { S.pdf.doc.destroy(); } catch (e) {} S.pdf.file = b.file; S.pdf.doc = b.doc; S.pdf.n = b.n; S.pdf.gen = (b.gen || 0) + 1; S.thumbs = b.thumbs; VT.clear(); VTpending.clear(); PEA.cache.clear();
+  const origDocs = new Set((b.files || []).map(f => f.doc));
+  const curDocs = new Set((PE.files || []).map(f => f.doc));
+  if (keep) {
+    // Destroy only old docs that were replaced or removed
+    origDocs.forEach(d => { if (!curDocs.has(d)) { try { d.destroy(); } catch (e) {} } });
+    return;
+  }
+  // Cancel: destroy only newly created docs (keep untouched originals alive)
+  curDocs.forEach(d => { if (!origDocs.has(d)) { try { d.destroy(); } catch (e) {} } });
+  if (b.pdfObj && b.pdfObj !== S.pdf) return;
+  S.pdf.files = b.files ? b.files.slice() : S.pdf.files;
+  if (S.pdf.files && S.pdf.files.length) syncPdfPrimary(S.pdf, S.pdf.files[0]);
+  else { S.pdf.file = b.file; S.pdf.doc = b.doc; S.pdf.n = b.n; }
+  S.pdf.gen = (b.gen || 0) + 1; S.thumbs = b.thumbs; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
 }
 /* ---- Crop margins, Split spreads, Straighten: they look at the pages (on this device) and set each page's crop or tilt ---- */
 let peRunId = 0;
@@ -675,7 +1025,7 @@ function peCropBind() {
   /* Add pages: choose, place, add */
   const kind = () => (document.querySelector('input[name=peAddKind]:checked') || {}).value || 'blank';
   document.querySelectorAll('input[name=peAddKind]').forEach(r => r.addEventListener('change', () => swapText($('#peAddGo'), kind() === 'pdf' ? 'Choose PDF…' : 'Insert', true)));
-  $('#peAddGo').addEventListener('click', () => { if (kind() === 'pdf') $('#peAddIn').click(); else peAdd('blank'); });
+  $('#peAddGo').addEventListener('click', () => { if (PE.batch) { $('#peBatchAddIn').click(); return; } if (kind() === 'pdf') $('#peAddIn').click(); else peAdd('blank'); });
   $('#peAddIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) peAdd('pdf', f); });
   const zs = document.querySelector('#pdfDlg .pe-zoom-in'), zsSet = (v, now) => { zs.value = clamp(v, -50, 50); paintRange(zs); $('#peZoomOut').disabled = +zs.value <= -50; $('#peZoomIn').disabled = +zs.value >= 50; peZoomSet(+zs.value, now); };          // the thumb and fill follow the pointer at once; the grid takes the last value once a frame (peZoomSet)
   zs.addEventListener('input', () => zsSet(+zs.value)); $('#peZoomOut').addEventListener('click', () => zsSet(+zs.value - 10)); $('#peZoomIn').addEventListener('click', () => zsSet(+zs.value + 10)); zsSet(+zs.value, true);          // the page-size slider, and its minus and plus, set the page cards' width
@@ -697,7 +1047,7 @@ async function peSplitGo() {
   });
   if (!ok) return;
   pePush();
-  ids.forEach(id => { const sl = d.slots[id], [L, R] = res.get(id), ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: false, nw: !!sl.nw, crop: R, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: 'R' }); sl.crop = L; sl.half = 'L'; d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.splitSel.delete(id); });
+  ids.forEach(id => { const sl = d.slots[id], [L, R] = res.get(id), ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: false, nw: !!sl.nw, blank: !!sl.blank, crop: R, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: 'R' }); sl.crop = L; sl.half = 'L'; d.order.splice(d.order.indexOf(id) + 1, 0, ni); if (PE.splitSel) PE.splitSel.delete(id); });
   PE.rustle = true; peRender(true); peSay('#peSplitStatus', '');
 }
 /* ---- Clean: the choices are written onto the ticked pages; the pages are drawn cleaned from then on, and the export draws them cleaned from the original scan ---- */
@@ -742,19 +1092,57 @@ async function peSkewClear() {
 }
 /* Watermark: tick the pages that get it, then press Watermark. Once it is on, the ticks and the settings change the pages at once. Changing a setting before it is added adds it to the ticked pages */
 function peWmSet(on) {
-  const d = PE.d, w = d.wm, sel = PE.wmSel; w.on = !!on; d.order.forEach(id => { d.slots[id].nw = on ? !!sel && !sel.has(id) : false; }); if (!on) PE.wmSel = null;
+  const d = PE.d, w = d.wm, sel = PE.wmSel; w.on = !!on;
+  if (PE.batch) {
+    const fids = new Set((d.fileOrder || []).filter(fid => peBatchFileTicked(fid, 'wm')));
+    d.order.forEach(id => { d.slots[id].nw = on ? !fids.has(peSlotFileId(d.slots[id])) : false; });
+  } else {
+    d.order.forEach(id => { d.slots[id].nw = on ? !!sel && !sel.has(id) : false; });
+  }
+  if (!on) PE.wmSel = null;
   if (on) { PE.wmSel = null; if (!(w.text || '').trim()) w.text = WM_DEFAULT.text; }
 }
 function peWmTouch() {
   if (PE.d.wm.on) { peRepaint(); peState(); return; }
-  if (!PE.d.order.some(id => !PE.d.slots[id].x && peWmSel(id))) { peState(); return; }          // no page ticked: nothing to add it to
+  const any = PE.batch ? (PE.d.fileOrder || []).some(fid => peBatchFileTicked(fid, 'wm')) : peActiveOrder().some(id => !PE.d.slots[id].x && peWmSel(id));
+  if (!any) { peState(); return; }          // no page ticked: nothing to add it to
   peWmSet(true); peRender(false); edSay('pe', 'wm');
+  if (PE.d.wm.musicOnly) peWmEnsureMusic();
 }
-function closePdfEditor(keep) { if (PE.exporting) PE.expStop = true; PE_HIST.open(false); peAddSettle(!!keep); edLeadStop('pe'); peDragEnd(true); sheetHide($('#pdfDlg')); PE.d = null; }
-function peApply() {
-  const d = PE.d; if (d.wm.on && !d.order.some(id => !d.slots[id].x && !d.slots[id].nw)) peWmSet(false);          // a watermark on no pages is no watermark
+function closePdfEditor(keep) {
+  if (PE.exporting) PE.expStop = true;
+  PE.wmMusicRun++;
+  PE_HIST.open(false); peAddSettle(!!keep); edLeadStop('pe'); peDragEnd(true); sheetHide($('#pdfDlg')); PE.d = null;
+  if (sysOn() && S.pdf && S.pdf.keep.some(i => !SYS.byPage.has(i))) sysKick();
+}
+async function peApply() {
+  const d = PE.d; if (!d) return;
+  if (d.wm.on && d.wm.musicOnly) await peWmEnsureMusic();
+  if (PE.d !== d) return;
+  if (d.wm.on && !d.order.some(id => !d.slots[id].x && !d.slots[id].nw)) peWmSet(false);          // a watermark on no pages is no watermark
+  // Sync S.pdf.files order with d.fileOrder and keep Protect/fixOrder in session memory
+  const nextFiles = (d.fileOrder || []).map(fid => peFileById(fid)).filter(Boolean);
+  const filesChanged = S.pdf.files && (nextFiles.length !== S.pdf.files.length || nextFiles.some((f, i) => f.id !== S.pdf.files[i].id));
+  if (nextFiles.length) {
+    /* a file moved or removed shifts every later file's page numbers: each slot, and the page pictures kept for them, follow their file to its new place */
+    const newOff = new Map(); let off = 0; nextFiles.forEach(f => { newOff.set(f.id, off); off += f.n; });
+    if (nextFiles.length !== PE.files.length || nextFiles.some(f => newOff.get(f.id) !== f.offset)) {
+      const moveTo = src => { const h = pdfFileOf(src, PE.files); return h && newOff.has(h.file.id) ? newOff.get(h.file.id) + h.local : 0; };
+      d.slots.forEach(s => { if (s) s.src = moveTo(s.src); });
+      const nt = new Array(off).fill(null);
+      (S.thumbs || []).forEach((t, i) => { if (!t) return; const h = pdfFileOf(i, PE.files); if (h && newOff.has(h.file.id)) nt[newOff.get(h.file.id) + h.local] = t; });
+      S.thumbs = nt; S.pdf.gen = (S.pdf.gen || 0) + 1; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+    }
+    PE.files = nextFiles;
+    S.pdf.files = nextFiles.slice();
+    syncPdfPrimary(S.pdf, nextFiles[0]);
+  }
+  S.pdf.fixOrder = (d.fixOrder || PE_FIX_DEFAULT).slice();
+  S.pdf.protect = peCopyProt(d.protect);
+  peBatchSyncOrder();
+  const changed = filesChanged || recipeSig(d) !== recipeSig(recipeOf());
   closePdfEditor(true);
-  if (!S.pdf || recipeSig(d) === recipeSig(recipeOf())) return;
+  if (!S.pdf || !changed) { if (S.pdf) setChips(); return; }
   const was = Transport.playing, at = Transport.now();          // if the video was playing, it carries on from the same moment
   Transport.pause();
   pushHistory(); const base = S.history.length;                  // one step in the main Undo: the pages, and the turns as they were
@@ -786,7 +1174,17 @@ function peLoadPill() {
 }
 function peThumbReady(src) {
   if (!PE.d || $('#pdfDlg').hidden) return;
-  document.querySelectorAll('#peGrid .page-card').forEach(c => { if (+c.dataset.src === src) { const sl = PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl); c.classList.remove('loading'); } });          // the picture fades in over the softened paper (the canvas's own opacity)
+  document.querySelectorAll('#peGrid .page-card').forEach(c => {
+    if (+c.dataset.src !== src) return;
+    if (c.classList.contains('pe-stack')) {
+      const f = peFileById(+c.dataset.fid);
+      if (f) peDrawStackCard(c, f);
+    } else {
+      const sl = PE.d.slots[+c.dataset.id];
+      if (sl) peDrawCard(c, sl);
+    }
+    c.classList.remove('loading');
+  });
   peLoadPill();
 }
 /* a card's picture comes from the page's thumbnail, turned to match; drawn at twice its size on screen so it stays crisp */
@@ -813,11 +1211,47 @@ function peDrawCard(card, sl, frame) {
   const W = side ? h : w, H = side ? w : h, ta = t.width / t.height, fw = Math.min(W, H * ta), fh = fw / ta;                // the picture is fitted into the card, whatever shape the page was drawn at
   x.save(); x.translate(w / 2, h / 2); x.rotate(rot * Math.PI / 180); x.drawImage(t, -fw / 2, -fh / 2, fw, fh); x.restore();
   const wm = PE.d && PE.d.wm;
-  if (wm && wm.on && !sl.nw) drawWatermark(x, wm, 0, 0, w, h);
+  if (wmForSlot(wm, sl)) drawWatermark(x, wm, 0, 0, w, h);
 }
 /* the theme changed with the PDF Editor open: the crop frame's color is read again and the cards are drawn again */
 function peColorsChanged() { if (!PE.d || $('#pdfDlg').hidden) return; PE.accent = TL.C.accent; peRepaint(); }
-const peRepaint = () => document.querySelectorAll('#peGrid .page-card').forEach(c => { const sl = PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl); });
+const peRepaint = () => document.querySelectorAll('#peGrid .page-card').forEach(c => {
+  if (c.classList.contains('pe-stack')) { const f = peFileById(+c.dataset.fid); if (f) peDrawStackCard(c, f); return; }
+  const sl = PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl);
+});
+function peDrawStackCard(card, f) {
+  if (!PE.d) return;
+  const firstId = PE.d.order.find(id => !PE.d.slots[id].x && peSlotFileId(PE.d.slots[id]) === f.id) ?? PE.d.order.find(id => peSlotFileId(PE.d.slots[id]) === f.id);
+  const sl = firstId != null ? PE.d.slots[firstId] : { src: f.offset, rot: 0, x: false, c: false, nw: false };
+  card.dataset.src = sl.src;
+  const cv = card.querySelector('canvas'), asp = PE.d && PE.d.size ? recipeAspect(PE.d) : f.aspect0, w = Math.round(PE_CH * asp), h = PE_CH;
+  cv.style.aspectRatio = w + ' / ' + h; card._ar = h / w; card.style.setProperty('--pg-ar', w + ' / ' + h);
+  if (card._far) { if (cv.width !== 1 || cv.height !== 1) { cv.width = 1; cv.height = 1; } return; }
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const x = cv.getContext('2d');
+  const t = slotBase(sl, asp);
+  x.fillStyle = 'rgb(' + thumbPaper(t).join(',') + ')'; x.fillRect(0, 0, w, h);
+  if (!t) { ensureThumb(sl.src); return; }
+  x.imageSmoothingQuality = 'high';
+  const ta = t.width / t.height, fw = Math.min(w, h * ta), fh = fw / ta;
+  x.save(); x.translate(w / 2, h / 2); x.rotate((sl.rot || 0) * Math.PI / 180); x.drawImage(t, -fw / 2, -fh / 2, fw, fh); x.restore();
+  const wm = PE.d && PE.d.wm;
+  if (wmForSlot(wm, sl) && peBatchFileTicked(f.id, 'wm')) drawWatermark(x, wm, 0, 0, w, h);
+}
+function peStackCard(fid) {
+  const f = peFileById(fid); if (!f) return document.createElement('div');
+  const pages = PE.d.order.filter(id => !PE.d.slots[id].x && peSlotFileId(PE.d.slots[id]) === fid).length;
+  const el = document.createElement('div');
+  el.className = 'page-card pe-stack'; el.dataset.fid = fid; el.dataset.id = fid; el.dataset.src = f.offset; el.tabIndex = 0; el.setAttribute('role', 'listitem');
+  const sheets = f.n >= 3 ? '<i class="pe-stack-sheet s2" aria-hidden="true"></i><i class="pe-stack-sheet s1" aria-hidden="true"></i>' : f.n === 2 ? '<i class="pe-stack-sheet s1" aria-hidden="true"></i>' : '';
+  const pill = f.restricted ? '<span class="pe-stack-pill">' + tx('pdf.restricted.pill') + '</span>' : f.done ? '<span class="pe-stack-pill done">' + tx('pdf.done.pill') + '</span>' : '';
+  el.innerHTML = '<span class="pe-thumb">' + sheets + '<span class="stack-top"><canvas width="200" height="280"></canvas>' + pill + '</span><span class="tick" aria-hidden="true">' + checkIcon + '</span>'
+    + '<span class="pe-tools"><button type="button" data-act="open-file" aria-label="Open file" title="Open file">' + peSvg.open + '</button><button type="button" data-act="del-file" aria-label="Remove file" title="Remove file">' + peSvg.del + '</button></span></span>'
+    + '<span class="pe-foot stack"><span class="pe-stack-name" title="' + esc(f.name) + '">' + esc(f.name) + '</span><span class="pe-stack-pgs">' + pages + ' pp.</span></span>';
+  el._far = PE.nearN >= 24; el.classList.toggle('far', el._far); PE.nearN++;
+  peDrawStackCard(el, f); if (el._far) peIh(el); if (!S.thumbs[f.offset]) peLoadOn(el);
+  return el;
+}
 function peCard(id, sl) {
   const [w, ch] = peCardSize(sl), el = document.createElement('div');
   el.className = 'page-card'; el.dataset.id = id; el.dataset.src = sl.src; el.tabIndex = 0; el.setAttribute('role', 'listitem');
@@ -899,7 +1333,9 @@ function peFarWatch() {
     es.forEach(e => {
       const c = e.target, far = !e.isIntersecting; if (c._far === far) return; c._far = far; if (far) peIh(c); c.classList.toggle('far', far);
       if (PE.zooming) { PE.redraw.add(c); return; }          // while the slider moves no picture is drawn or freed; they follow once it rests (peZoomRest)
-      const sl = PE.d && PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl);
+      const sl = PE.d && !c.classList.contains('pe-stack') && PE.d.slots[+c.dataset.id];
+      if (c.classList.contains('pe-stack')) { const f = peFileById(+c.dataset.fid); if (f) peDrawStackCard(c, f); }
+      else if (sl) { if (!far && !S.thumbs[sl.src]) ensureThumb(sl.src); peDrawCard(c, sl); }
     });
   }, { root: $('#peWrap'), rootMargin: '700px 0px' });
   document.querySelectorAll('#peGrid .page-card').forEach(c => PE.io.observe(c));
@@ -907,17 +1343,22 @@ function peFarWatch() {
 function peRender(anim) {
   const grid = $('#peGrid'), d = PE.d, old = new Map();
   const oldI = new Map(); let oi = 0;
-  if (anim) { PE.footWas = new Map(); Array.from(grid.children).forEach(c => { old.set(+c.dataset.id, c.getBoundingClientRect()); oldI.set(+c.dataset.id, oi++); PE.footWas.set(+c.dataset.id, peFootAt(c)); }); }          // the footers too, so the numbers on the new cards glide from where the old ones were
-  PE.nearN = 0; const frag = document.createDocumentFragment(); d.order.forEach(id => frag.appendChild(peCard(id, d.slots[id])));
+  if (anim) { PE.footWas = new Map(); Array.from(grid.children).forEach(c => { old.set(+c.dataset.id, c.getBoundingClientRect()); oldI.set(+c.dataset.id, oi++); if (!c.classList.contains('pe-stack')) PE.footWas.set(+c.dataset.id, peFootAt(c)); }); }
+  PE.nearN = 0; const frag = document.createDocumentFragment();
+  if (PE.batch) {
+    (d.fileOrder || []).forEach(fid => frag.appendChild(peStackCard(fid)));
+  } else {
+    peActiveOrder().forEach(id => frag.appendChild(peCard(id, d.slots[id])));
+  }
   grid.textContent = ''; grid.appendChild(frag); peFarWatch(); peGridMetrics(); peLoadPill();
-  PE.dir = new Map();          // which way each card moved, so its number slides the same way
-  if (anim) { let ni = 0; Array.from(grid.children).forEach(c => { const id = +c.dataset.id, was = old.get(id); if (was) { const now = c.getBoundingClientRect(); PE.dir.set(id, peNumDir(now.left - was.left, now.top - was.top, oldI.get(id), ni)); } ni++; }); }
-  PE.roll = !!anim; peState();
+  PE.dir = new Map();
+  if (anim && !PE.batch) { let ni = 0; Array.from(grid.children).forEach(c => { const id = +c.dataset.id, was = old.get(id); if (was) { const now = c.getBoundingClientRect(); PE.dir.set(id, peNumDir(now.left - was.left, now.top - was.top, oldI.get(id), ni)); } ni++; }); }
+  PE.roll = !!anim && !PE.batch; peState();
   if (anim && !reducedMotion()) {
     Array.from(grid.children).forEach(c => {
       const was = old.get(+c.dataset.id), now = c.getBoundingClientRect();
       if (!was) c.animate([{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: EASE_OUT });
-      else if (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1) c.animate([{ transform: 'translate(' + (was.left - now.left) + 'px,' + (was.top - now.top) + 'px)' }, { transform: 'none' }], peRollT());          // the numbers roll on this same clock
+      else if (Math.abs(was.left - now.left) > 1 || Math.abs(was.top - now.top) > 1) c.animate([{ transform: 'translate(' + (was.left - now.left) + 'px,' + (was.top - now.top) + 'px)' }, { transform: 'none' }], peRollT());
     });
   }
   if (PE.rustle) { PE.rustle = false; peRustle(grid); }
@@ -965,6 +1406,56 @@ const peFootAt = c => { const f = c.querySelector('.pe-foot').getBoundingClientR
 function peState() {
   const roll = PE.roll && !reducedMotion(); PE.roll = false;
   const d = PE.d, grid = $('#peGrid'), m = PE.mode, tm = peTickMode(), w = d.wm; let pos = 0, pool = 0, on = 0;
+  if (PE.batch) {
+    grid.classList.toggle('ticks', tm); grid.classList.toggle('arrange', m === 'pages'); grid.classList.remove('opens');
+    Array.from(grid.children).forEach(c => {
+      const fid = +c.dataset.fid, f = peFileById(fid); if (!f) return;
+      const na = tm && !!f.restricted, yes = tm ? (!na && peBatchFileTicked(fid, m)) : true;
+      if (tm && !na) { pool++; if (yes) on++; }
+      c.classList.toggle('off', tm && !yes);
+      c.classList.toggle('na', na);
+      c.classList.toggle('pe-sel-card', m === 'pages' && PE.batchSel.has(fid));
+      c.setAttribute('aria-pressed', String(m === 'pages' ? PE.batchSel.has(fid) : yes));
+      if (na) { c.setAttribute('aria-disabled', 'true'); c.title = tx('pe.why.restricted.batch'); }
+      else { c.removeAttribute('aria-disabled'); c.removeAttribute('title'); }
+      c.setAttribute('aria-label', f.name + ', ' + f.n + ' pages' + (f.restricted ? ', restricted' : '') + (tm && !na ? (yes ? ', selected' : ', not selected') : ''));
+    });
+    // Batch unified bottom bar
+    const totFiles = (d.fileOrder || []).length, totPages = d.order.filter(id => !d.slots[id].x).length;
+    $('#pePages').hidden = true;
+    $('#peChain').hidden = false; peBatchChain();
+    if (tm) {
+      $('#peCount').hidden = false; swapText($('#peCount'), peOf(on, pool) + ' selected', true);
+      $('#peBatchMeta').hidden = true;
+      $('#peAll').hidden = $('#peNone').hidden = $('#peSelGrp').hidden = false;
+      $('#peAll').disabled = !!PE.busy || on === pool; $('#peNone').disabled = !!PE.busy || on === 0;
+    } else {
+      $('#peCount').hidden = true;
+      $('#peBatchMeta').hidden = false; $('#peBatchMeta').textContent = peN(totFiles, 'file', 'files') + ' · ' + totPages + ' pp.';
+      $('#peAll').hidden = $('#peNone').hidden = $('#peSelGrp').hidden = true;
+    }
+    // Batch output/sort cards sync
+    document.querySelectorAll('input[name=peBatchOut]').forEach(r => { r.checked = r.value === (d.batchOut || 'separate'); });
+    const sgOut = $('#peBatchOut'); if (sgOut && sgOut._place) sgOut._place(false);
+    $('#peBatchNameL').textContent = d.batchOut === 'combine' ? 'Combined file name' : 'File suffix';
+    if (document.activeElement !== $('#peBatchName')) $('#peBatchName').value = d.batchName != null ? d.batchName : ' - Edited';
+    $('#peBatchSort').value = d.batchSort || 'name-asc';
+    const expSpan = $('#peExport span'); if (expSpan) expSpan.textContent = d.batchOut === 'combine' ? 'Export PDF' : 'Export PDFs';
+    peChrome(); rzRefresh(); peProtRefresh();
+    if (document.activeElement !== $('#peWmText')) $('#peWmText').value = w.text;
+    $('#peWmB').setAttribute('aria-pressed', String(w.b !== false)); $('#peWmI').setAttribute('aria-pressed', String(!!w.i));
+    $('#peWmMusic').checked = !!w.musicOnly;
+    const derived = w.angle === 45 ? '45' : w.angle === 0 ? '0' : 'custom', preset = PE.wmCustom ? 'custom' : derived;
+    if (derived === 'custom') PE.wmDeg = w.angle;
+    document.querySelectorAll('input[name=peWmAngle]').forEach(r => { r.checked = r.value === preset; }); document.querySelectorAll('input[name=peWmMode]').forEach(r => { r.checked = r.value === w.mode; });
+    { const deg = $('#peWmDeg'), host = deg.closest('.cu'); cuOpen(host, preset === 'custom'); if (document.activeElement !== deg) deg.value = PE.wmDeg == null ? '' : PE.wmDeg; const sg = host.closest('.seg'), pill = sg.querySelector('.seg-pill'); sg._place && sg._place(!!(pill && pill.style.opacity === '1' && pill.style.width)); }
+    $('#peWmOpacity').value = w.opacity; $('#peWmOpacityVal').textContent = w.opacity + '%'; paintRange($('#peWmOpacity'));
+    const hasRestricted = (d.fileOrder || []).some(fid => { const f = peFileById(fid); return f && f.restricted; });
+    const eb = $('#peExport'); eb.disabled = !!PE.exporting || hasRestricted; eb.title = hasRestricted ? tx('pe.why.restricted.batch') : '';
+    $('#peUndo').disabled = !PE.undo.length; $('#peRedo').disabled = !PE.redo.length; $('#peReset').disabled = peIsIdentity() && !PE.hand.size; PE_HIST.refresh();
+    return;
+  }
+  $('#peCount').hidden = false; $('#peChain').hidden = true; $('#peBatchMeta').hidden = true;
   const rolls = [], at0 = new Map();          // the footers that change, and where their bubble and tag were before the change (one layout, read before anything is written)
   if (roll) Array.from(grid.children).forEach(c => { const id = +c.dataset.id; if (PE.posWas.has(id)) at0.set(c, (PE.footWas && PE.footWas.get(id)) || peFootAt(c)); });
   PE.footWas = null;
@@ -1000,17 +1491,18 @@ function peState() {
     if (!was.same && !same && Math.abs(a.nl - b.nl) > 0.25) nm.animate([{ transform: 'translateX(' + (a.nl - b.nl) + 'px)' }, { transform: 'none' }], peRollT());
   });
   PE.dir = new Map();          // used once, so a later move without a set direction never reuses this one
-  const cnt = $('#peCount'), ph = matchMedia('(max-width:520px)').matches; swapText(cnt, peNoTicks(m) ? peOf(d.order.filter(id => dimKey(d.slots[id])).length, d.order.filter(id => !d.slots[id].x).length) + ' pages dimmed' : ph ? peOf(on, pool) : m === 'pages' ? peOf(on, pool) + ' pages active' : peOf(on, pool) + ' selected', true);          // a phone keeps just the numbers, to leave room for the Pages field
+  const cnt = $('#peCount'), ph = matchMedia('(max-width:520px)').matches; swapText(cnt, peNoTicks(m) ? peOf(peActiveOrder().filter(id => dimKey(d.slots[id])).length, peActiveOrder().filter(id => !d.slots[id].x).length) + ' pages dimmed' : ph ? peOf(on, pool) : m === 'pages' ? peOf(on, pool) + ' pages active' : peOf(on, pool) + ' selected', true);          // a phone keeps just the numbers, to leave room for the Pages field
   $('#peAll').hidden = $('#peNone').hidden = $('#peSelGrp').hidden = $('#pePages').hidden = peNoTicks(m); $('#pePages').disabled = !!PE.busy; if (document.activeElement !== $('#pePages')) $('#pePages').value = pePagesText(); $('#peAll').disabled = !!PE.busy || on === pool; $('#peNone').disabled = !!PE.busy || (m === 'pages' ? on <= 1 : on === 0);
-  peChrome(); rzRefresh();
+  peChrome(); rzRefresh(); peProtRefresh();
   if (document.activeElement !== $('#peWmText')) $('#peWmText').value = w.text;
   $('#peWmB').setAttribute('aria-pressed', String(w.b !== false)); $('#peWmI').setAttribute('aria-pressed', String(!!w.i));
+  $('#peWmMusic').checked = !!w.musicOnly;
   const derived = w.angle === 45 ? '45' : w.angle === 0 ? '0' : 'custom', preset = PE.wmCustom ? 'custom' : derived;          // Custom stays chosen while it is open, even when the number typed is 45 or 0
   if (derived === 'custom') PE.wmDeg = w.angle;
   document.querySelectorAll('input[name=peWmAngle]').forEach(r => { r.checked = r.value === preset; }); document.querySelectorAll('input[name=peWmMode]').forEach(r => { r.checked = r.value === w.mode; });
   { const deg = $('#peWmDeg'), host = deg.closest('.cu'); cuOpen(host, preset === 'custom'); if (document.activeElement !== deg) deg.value = PE.wmDeg == null ? '' : PE.wmDeg; const sg = host.closest('.seg'), pill = sg.querySelector('.seg-pill'); sg._place && sg._place(!!(pill && pill.style.opacity === '1' && pill.style.width)); }          // glide, so a click on Custom slides the pill as any choice does; the first placing as the tool opens does not
   $('#peWmOpacity').value = w.opacity; $('#peWmOpacityVal').textContent = w.opacity + '%'; paintRange($('#peWmOpacity'));
-  { const eb = $('#peExport'), why = pdfWhy(); eb.disabled = !!why; eb.title = why; }
+  { const eb = $('#peExport'), why = pdfWhy(); eb.disabled = !!PE.exporting || !!why; eb.title = why; }
   $('#peUndo').disabled = !PE.undo.length; $('#peRedo').disabled = !PE.redo.length; $('#peReset').disabled = peIsIdentity() && !PE.hand.size; PE_HIST.refresh();
   if (m === 'crop') peCropRefresh();
 }
@@ -1102,10 +1594,61 @@ function peAct(act, id) {
     peDrawCard(card, sl); peState(); peGlide(was, cv, ow);
     return;
   }
-  if (act === 'dup') { pePush(); const ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: true, crop: sl.crop ? sl.crop.slice() : null, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: sl.half || '' }); d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.focusId = ni; edSay('pe', 'dup'); }
+  if (act === 'dup') { pePush(); const ni = d.slots.length; d.slots.push({ src: sl.src, rot: sl.rot || 0, x: false, c: true, blank: !!sl.blank, crop: sl.crop ? sl.crop.slice() : null, dim: dimKey(sl) ? sl.dim.map(b => b.slice()) : null, er: sl.er || null, skew: sl.skew || 0, vskew: sl.vskew || 0, warp: sl.warp || 0, bg: sl.bg || 0, sp: sl.sp || 0, half: sl.half || '' }); d.order.splice(d.order.indexOf(id) + 1, 0, ni); PE.focusId = ni; edSay('pe', 'dup'); }
   else if (act === 'del') { if (!sl.c) return; pePush(); d.order.splice(d.order.indexOf(id), 1); PE.focusId = d.order[Math.max(0, d.order.indexOf(id))] ?? null; edSay('pe', 'del'); }
   else return;
   peRender(true);
+}
+function peRemoveFile(fid) {
+  const d = PE.d; if (!d || !d.fileOrder) return;
+  if (d.fileOrder.length <= 1) { peWarn(tx('pe.keep1.file')); return; }
+  pePush();
+  d.fileOrder = d.fileOrder.filter(id => id !== fid);
+  d.order = d.order.filter(id => peSlotFileId(d.slots[id]) !== fid);
+  PE.batchSel.delete(fid);
+  if (PE.activeFileId === fid) PE.activeFileId = d.fileOrder[0];
+  peRender(true);
+}
+function peStackClick(fid, e, act) {
+  const d = PE.d; if (!d) return;
+  if (act === 'open-file') { peSetBatch(false, fid); return; }
+  if (act === 'del-file') { peRemoveFile(fid); return; }
+  const f = peFileById(fid); if (!f) return;
+  if (PE.mode === 'pages') {
+    const ord = d.fileOrder || [];
+    if (e.shiftKey && PE.batchAnchor != null && ord.includes(PE.batchAnchor)) {
+      const a = ord.indexOf(PE.batchAnchor), b = ord.indexOf(fid);
+      if (!(e.metaKey || e.ctrlKey)) PE.batchSel.clear();
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) PE.batchSel.add(ord[i]);
+    } else if (e.metaKey || e.ctrlKey) {
+      if (PE.batchSel.has(fid)) PE.batchSel.delete(fid); else PE.batchSel.add(fid);
+      PE.batchAnchor = fid;
+    } else {
+      PE.batchSel = new Set([fid]);
+      PE.batchAnchor = fid;
+    }
+    peState();
+    return;
+  }
+  if (peTickMode()) {
+    if (f.restricted) { peToast(tx('pe.why.restricted.batch'), 'long'); return; }
+    const skip = PE.batchSkip[PE.mode] || (PE.batchSkip[PE.mode] = new Set());
+    if (e.shiftKey && PE.batchAnchor != null && PE.batchAnchorMode === PE.mode) {
+      const ord = d.fileOrder || [], a = ord.indexOf(PE.batchAnchor), b = ord.indexOf(fid);
+      if (a >= 0 && b >= 0) {
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+          const ff = peFileById(ord[i]); if (!ff || ff.restricted) continue;
+          if (PE.batchAnchorOn) skip.delete(ord[i]); else skip.add(ord[i]);
+        }
+        PE.batchAnchor = fid; peState(); peRepaint(); return;
+      }
+    }
+    const nowOn = skip.has(fid);
+    if (nowOn) skip.delete(fid); else skip.add(fid);
+    PE.batchAnchor = fid; PE.batchAnchorOn = nowOn; PE.batchAnchorMode = PE.mode;
+    peState(); peRepaint();
+    const c = $('#peGrid').querySelector('.page-card[data-fid="' + fid + '"]'); pePop(c);
+  }
 }
 function peMoveBy(id, dir) {
   const d = PE.d, i = d.order.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= d.order.length) return;
@@ -1118,13 +1661,20 @@ function peMoveBy(id, dir) {
 function peDragStart(card, x, y) {
   const grid = $('#peGrid'), wrap = $('#peWrap'), r = card.getBoundingClientRect(), cards = Array.from(grid.children);
   const rects = cards.map(c => ({ x: c.offsetLeft, y: c.offsetTop, w: c.offsetWidth, h: c.offsetHeight })), from = cards.indexOf(card), gr = grid.getBoundingClientRect();
+  const fid = PE.batch ? +card.dataset.fid : null;
+  const groupCards = (PE.batch && PE.batchSel.size >= 2 && PE.batchSel.has(fid)) ? cards.filter(c => PE.batchSel.has(+c.dataset.fid)) : [card];
+  const groupSet = new Set(groupCards);
   const ghost = card.cloneNode(true); ghost.classList.add('pe-ghost'); ghost.removeAttribute('tabindex');
-  const gc = ghost.querySelector('canvas'); gc.getContext('2d').drawImage(card.querySelector('canvas'), 0, 0);
-  Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', transformOrigin: (x - r.left) + 'px ' + (y - r.top) + 'px', scale: '.8', opacity: '.92' });          // a little smaller, so the line stays in view beside it
+  const gc = ghost.querySelector('canvas'); if (gc && card.querySelector('canvas')) gc.getContext('2d').drawImage(card.querySelector('canvas'), 0, 0);
+  if (groupCards.length > 1) {
+    const cnt = document.createElement('span'); cnt.className = 'pe-ghost-cnt'; cnt.textContent = String(groupCards.length);
+    ghost.querySelector('.pe-thumb').appendChild(cnt);
+  }
+  Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', transformOrigin: (x - r.left) + 'px ' + (y - r.top) + 'px', scale: '.8', opacity: '.92' });
   const line = document.createElement('i'); line.className = 'pe-drop'; line.setAttribute('aria-hidden', 'true'); grid.appendChild(line);
   $('#pdfDlg .dlg').appendChild(ghost);
-  card.classList.add('pe-hole'); grid.classList.add('pe-dragging');
-  PE.drag = { id: +card.dataset.id, card, ghost, line, cards, rects, from, to: from, gap: from, side: 'before', ox: x - r.left, oy: y - r.top, w: r.width, h: r.height, l0: r.left, t0: r.top, gl: gr.left, gt: gr.top, s0: wrap.scrollTop, before: peSnap(), x, y };
+  groupCards.forEach(c => c.classList.add('pe-hole')); grid.classList.add('pe-dragging');
+  PE.drag = { id: +card.dataset.id, card, groupCards, groupSet, ghost, line, cards, rects, from, to: from, gap: from, side: 'before', ox: x - r.left, oy: y - r.top, w: r.width, h: r.height, l0: r.left, t0: r.top, gl: gr.left, gt: gr.top, s0: wrap.scrollTop, before: peSnap(), x, y };
   PE.pending = null; clearTimeout(PE.hold);
   peDragMove(x, y);
   PE.drag.raf = requestAnimationFrame(function loop() { if (!PE.drag) return; peDragFrame(); PE.drag.raf = requestAnimationFrame(loop); });
@@ -1134,11 +1684,20 @@ function peDragMove(x, y) {
   const dr = PE.drag; dr.x = x; dr.y = y;
   dr.ghost.style.transform = 'translate3d(' + (x - dr.ox - dr.l0) + 'px,' + (y - dr.oy - dr.t0) + 'px,0)';
 }
-/* the line sits in the gap before a page (or after the last one in a row); nothing shows when the page would stay where it is */
+/* check whether inserting dr.groupCards at gap would actually change card order */
+function peDragOrderAt(dr, gap) {
+  const rest = []; let beforeGap = 0;
+  dr.cards.forEach((c, idx) => { if (!dr.groupSet.has(c)) { rest.push(c); if (idx < gap) beforeGap++; } });
+  const next = rest.slice(); next.splice(beforeGap, 0, ...dr.groupCards);
+  return { next, changed: next.some((c, i) => c !== dr.cards[i]) };
+}
+/* the line sits in the gap before a page (or after the last one in a row); nothing shows when the page(s) would stay where they are */
 function peDragLine(dr, i, side) {
   const q = dr.rects[i], gap = side === 'before' ? i : i + 1, to = gap > dr.from ? gap - 1 : gap;
   dr.to = to; dr.gap = gap; dr.side = side;
-  if (to === dr.from) { dr.line.style.opacity = '0'; return; }
+  const plan = peDragOrderAt(dr, gap);
+  dr.wouldChange = plan.changed;
+  if (!plan.changed) { dr.line.style.opacity = '0'; return; }
   dr.line.style.height = q.h + 'px'; dr.line.style.transform = 'translate3d(' + ((side === 'before' ? q.x - 6 : q.x + q.w + 6) - 1.5) + 'px,' + q.y + 'px,0)'; dr.line.style.opacity = '1';
 }
 /* once per screen frame: scroll when near an edge, then find the gap the pointer is closest to */
@@ -1155,40 +1714,53 @@ function peDragFrame() {
 function peDragEnd(cancel) {
   const dr = PE.drag; clearTimeout(PE.hold); PE.pending = null; if (!dr) return; PE.drag = null; cancelAnimationFrame(dr.raf);
   PE.justDragged = true; setTimeout(() => { PE.justDragged = false; }, 80);          // the click that follows letting go (even on the same spot) is not a tap on the page
-  const grid = $('#peGrid'), wrap = $('#peWrap'), g = dr.ghost, calm = !g.animate || reducedMotion(), changed = !cancel && dr.to !== dr.from;
+  const grid = $('#peGrid'), g = dr.ghost, calm = !g.animate || reducedMotion();
+  const plan = peDragOrderAt(dr, dr.gap), changed = !cancel && plan.changed;
   dr.line.remove(); grid.classList.remove('pe-dragging');
   if (cancel) {
-    const done = () => { g.remove(); dr.card.classList.remove('pe-hole'); if (PE.d) peRender(false); };
+    const done = () => { g.remove(); dr.groupCards.forEach(c => c.classList.remove('pe-hole')); if (PE.d) peRender(false); };
     if (calm) done(); else { const a = g.animate([{ opacity: 1 }, { opacity: 0, scale: '.94' }], { duration: 160, easing: 'ease-out', fill: 'forwards' }); a.onfinish = a.oncancel = done; }
     return;
   }
-  /* the cards are re-ordered for real now, and the held page glides down into its own place */
+  /* the cards are re-ordered for real now, and the held page(s) glide down into place */
   if (changed) {
-    const order = dr.cards.filter(c => c !== dr.card); order.splice(dr.to, 0, dr.card);
+    const order = plan.next;
     const ids = order.map(c => +c.dataset.id);
-    PE.undo.push(dr.before); PE.redo = []; PE.d.order = ids;
-    $('#peLive').textContent = 'Moved to place ' + (dr.to + 1) + ' of ' + ids.length; edSay('pe', 'move');
-    const was = calm ? null : peBoxes();          // where every card was, so the ones it passed can slide over to their new places
+    PE.undo.push(dr.before); PE.redo = [];
+    if (PE.batch) {
+      PE.d.fileOrder = order.map(c => +c.dataset.fid);
+      PE.d.batchSort = 'manual';
+      peBatchSyncOrder();
+      $('#peLive').textContent = dr.groupCards.length > 1 ? 'Moved ' + dr.groupCards.length + ' files' : 'Moved to place ' + (order.indexOf(dr.card) + 1) + ' of ' + ids.length;
+    } else {
+      // Update only the active file's slice inside PE.d.order when multiple files are loaded
+      if (PE.files.length > 1 && PE.activeFileId != null) {
+        let k = 0;
+        PE.d.order = PE.d.order.map(id => peSlotFileId(PE.d.slots[id]) === PE.activeFileId ? ids[k++] : id);
+      } else {
+        PE.d.order = ids;
+      }
+      $('#peLive').textContent = 'Moved to place ' + (dr.to + 1) + ' of ' + ids.length; edSay('pe', 'move');
+    }
+    const was = calm ? null : peBoxes();
     const oldIdx = new Map(Array.from(grid.children).map((c, i) => [c, i]));
     order.forEach(c => grid.appendChild(c));
-    PE.dir = new Map();          // the held page included: its number slides the way it travelled
-    if (was) { let ni = 0; order.forEach(c => { const b = was.get(c); if (b) { const now = c.getBoundingClientRect(); PE.dir.set(+c.dataset.id, peNumDir(now.left - b.left, now.top - b.top, oldIdx.get(c), ni)); } ni++; }); }
+    PE.dir = new Map();
+    if (was && !PE.batch) { let ni = 0; order.forEach(c => { const b = was.get(c); if (b) { const now = c.getBoundingClientRect(); PE.dir.set(+c.dataset.id, peNumDir(now.left - b.left, now.top - b.top, oldIdx.get(c), ni)); } ni++; }); }
     if (was) was.forEach((b, c) => {
-      if (c === dr.card) return;
+      if (dr.groupSet.has(c)) return;
       const a = c.getBoundingClientRect(), x = b.left - a.left, y = b.top - a.top;
-      if (x || y) c.animate([{ transform: 'translate3d(' + x + 'px,' + y + 'px,0)' }, { transform: 'translate3d(0,0,0)' }], { duration: PE_TURN_MS, easing: 'cubic-bezier(.22,1,.36,1)' });          // the same clock and curve as the held page's landing
+      if (x || y) c.animate([{ transform: 'translate3d(' + x + 'px,' + y + 'px,0)' }, { transform: 'translate3d(0,0,0)' }], peRollT());
     });
   }
-  if (changed && PE.d) { PE.roll = true; peState(); }          // the numbers flip as the page lands, not after it
-  const settle = () => { dr.card.classList.remove('pe-hole', 'pe-landing'); g.remove(); dr.card.focus({ preventScroll: true }); };
+  if (changed && PE.d) { PE.roll = !PE.batch; peState(); }
+  const settle = () => { dr.groupCards.forEach(c => c.classList.remove('pe-hole', 'pe-landing')); g.remove(); dr.card.focus({ preventScroll: true }); };
   if (calm) { settle(); return; }
-  /* the page itself lands, not the copy you carried: its picture glides from where the copy's picture is to its place, on the same clock and curve as the pages it passed.
-     Its number row never travels with it: every number stays on its row's line and rolls there with the others, so nothing is swapped or out of line when it comes to rest */
   const gt = g.querySelector('.pe-thumb'), gr = gt.getBoundingClientRect(), lift = getComputedStyle(g.querySelector('canvas')).boxShadow, op = +getComputedStyle(g).opacity || 1; g.remove();
-  dr.card.classList.remove('pe-hole'); dr.card.classList.add('pe-landing');
+  dr.groupCards.forEach(c => c.classList.remove('pe-hole')); dr.card.classList.add('pe-landing');
   const th = dr.card.querySelector('.pe-thumb'), cv = th.querySelector('canvas'), r = th.getBoundingClientRect(), k = gr.width / r.width;
   const a = th.animate([{ transformOrigin: '0 0', transform: 'translate(' + (gr.left - r.left) + 'px,' + (gr.top - r.top) + 'px) scale(' + k + ')', opacity: op }, { transformOrigin: '0 0', transform: 'none', opacity: 1 }], peRollT());
-  if (cv) cv.animate([{ boxShadow: lift }, { boxShadow: getComputedStyle(cv).boxShadow }], peRollT());          // the lifted page's shadow settles into the resting one
+  if (cv) cv.animate([{ boxShadow: lift }, { boxShadow: getComputedStyle(cv).boxShadow }], peRollT());
   a.onfinish = a.oncancel = settle;
 }
 /* ---- Export PDF: the draft as a new PDF file (pages in your order, rotated, repeated, left out, watermarked) ---- */
@@ -1210,59 +1782,216 @@ async function pdfjsPageBoxes(doc, idx) {
   const pg = await doc.getPage(idx + 1), v = pg.view, b = { x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1] }; pg.cleanup && pg.cleanup();
   return { getRotation: () => ({ angle: pg.rotate || 0 }), getMediaBox: () => b, getCropBox: () => b };
 }
-async function buildPdfBlob(r, ui) {
+/* ---- Pure-JS store-mode (uncompressed, CRC-32) ZIP writer for Batch Separate files export ---- */
+const ZIP_CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); t[i] = c >>> 0; }
+  return t;
+})();
+function zipCrc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = ZIP_CRC[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function buildZipBlob(entries) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  entries.forEach(e => {
+    const nameB = enc.encode(e.name), data = e.bytes, crc = zipCrc32(data), len = data.length;
+    const lh = new Uint8Array(30 + nameB.length), lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true); lv.setUint16(10, 0, true); lv.setUint16(12, 0, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, len, true); lv.setUint32(22, len, true);
+    lv.setUint16(26, nameB.length, true); lv.setUint16(28, 0, true);
+    lh.set(nameB, 30);
+    parts.push(lh, data);
+    const ch = new Uint8Array(46 + nameB.length), cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true); cv.setUint16(10, 0, true); cv.setUint16(12, 0, true); cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, len, true); cv.setUint32(24, len, true);
+    cv.setUint16(28, nameB.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameB, 46);
+    central.push(ch);
+    offset += lh.length + len;
+  });
+  let cSize = 0; central.forEach(c => { cSize += c.length; });
+  const eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(4, 0, true); ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cSize, true); ev.setUint32(16, offset, true); ev.setUint16(20, 0, true);
+  return new Blob([...parts, ...central, eocd], { type: 'application/zip' });
+}
+/* ---- Non-destructive watermark OCG ("glisscore Watermark") + /Info /GlisscoreWatermark helpers ---- */
+function stripOldWatermarkLayer(srcDoc, L) {
+  try {
+    const { PDFName, PDFArray, PDFDict, PDFRef, PDFRawStream, decodePDFRawStream } = L;
+    const ctx = srcDoc.context;
+    const pages = srcDoc.getPages();
+    pages.forEach(pg => {
+      const node = pg.node, props = node.Resources && node.Resources() && node.Resources().lookup && node.Resources().lookup(PDFName.of('Properties'));
+      let hasWmProp = false;
+      if (props instanceof PDFDict && props.has(PDFName.of('GlissWM'))) hasWmProp = true;
+      if (!hasWmProp) return;
+      const contents = node.get(PDFName.of('Contents'));
+      const arr = contents instanceof PDFRef ? ctx.lookup(contents) : contents;
+      if (arr instanceof PDFArray && arr.size() > 1) {
+        const keep = [];
+        for (let i = 0; i < arr.size(); i++) {
+          const item = arr.get(i), stream = item instanceof PDFRef ? ctx.lookup(item) : item;
+          let isWm = false;
+          if (stream instanceof PDFRawStream) {
+            let bytes = stream.contents || new Uint8Array(0);
+            try { if (decodePDFRawStream) bytes = decodePDFRawStream(stream).decode(); } catch (e) {}
+            const raw = new TextDecoder('latin1').decode(bytes);
+            if (raw.includes('/GlissWM')) isWm = true;
+          } else if (stream && typeof stream.getContentsString === 'function') {
+            if (stream.getContentsString().includes('/GlissWM')) isWm = true;
+          }
+          if (!isWm) keep.push(item);
+        }
+        if (keep.length < arr.size()) {
+          const nextArr = PDFArray.withContext(ctx);
+          keep.forEach(it => nextArr.push(it));
+          node.set(PDFName.of('Contents'), nextArr);
+        }
+      }
+      props.delete(PDFName.of('GlissWM'));
+    });
+  } catch (e) {}
+}
+function createWatermarkOcg(out, L) {
+  const { PDFName, PDFString, PDFArray } = L;
+  const ctx = out.context;
+  const ocgDict = ctx.obj({ Type: PDFName.of('OCG'), Name: PDFString.of('glisscore Watermark') });
+  const ocgRef = ctx.register(ocgDict);
+  const ocgs = PDFArray.withContext(ctx); ocgs.push(ocgRef);
+  const order = PDFArray.withContext(ctx); order.push(ocgRef);
+  const on = PDFArray.withContext(ctx); on.push(ocgRef);
+  const ocProps = ctx.obj({ OCGs: ocgs, D: ctx.obj({ Order: order, ON: on }) });
+  out.catalog.set(PDFName.of('OCProperties'), ocProps);
+  return ocgRef;
+}
+function drawWatermarkOcg(pg, out, ocgRef, font, wm, R0, L) {
+  const { PDFName, PDFOperator, degrees, rgb } = L;
+  const ctx = out.context, text = (wm.text || '').trim();
+  const { width: W, height: H } = pg.getSize(), swap = R0 % 180 !== 0, Wv = swap ? H : W, Hv = swap ? W : H;
+  const lay = wmLayout(Wv, Hv, wm, s => font.widthOfTextAtSize(text, s));
+  const beta = (wm.angle + R0) * Math.PI / 180, tw = font.widthOfTextAtSize(text, lay.size);
+  // Register /GlissWM OCG on page resources without wrapping existing contents in extra q/Q streams
+  let res = pg.node.Resources();
+  if (!res) { res = ctx.obj({}); pg.node.set(PDFName.of('Resources'), res); }
+  let props = res.lookup(PDFName.of('Properties'));
+  if (!props) { props = ctx.obj({}); res.set(PDFName.of('Properties'), props); }
+  props.set(PDFName.of('GlissWM'), ocgRef);
+  // Start a dedicated appended content stream so this watermark layer can be cleanly stripped on re-export
+  pg.contentStream = undefined;
+  pg.pushOperators(
+    PDFOperator.of('BDC', [PDFName.of('Artifact'), ctx.obj({ Type: PDFName.of('Pagination'), Subtype: PDFName.of('Watermark') })]),
+    PDFOperator.of('BDC', [PDFName.of('OC'), PDFName.of('GlissWM')])
+  );
+  lay.items.forEach(it => {
+    const xv = it.x, yv = Hv - it.y;
+    let cx, cy; if (R0 === 0) { cx = xv; cy = yv; } else if (R0 === 90) { cx = W - yv; cy = xv; } else if (R0 === 180) { cx = W - xv; cy = H - yv; } else { cx = yv; cy = H - xv; }
+    const dx = Math.cos(beta), dy = Math.sin(beta), nx = -Math.sin(beta), ny = Math.cos(beta), up = lay.size * 0.35;
+    pg.drawText(text, { x: cx - dx * tw / 2 - nx * up, y: cy - dy * tw / 2 - ny * up, size: lay.size, font, rotate: degrees(beta * 180 / Math.PI), opacity: clamp(wm.opacity, 5, 60) / 100, color: rgb(0, 0, 0) });
+  });
+  pg.pushOperators(PDFOperator.of('EMC'), PDFOperator.of('EMC'));
+}
+function writeWatermarkMeta(out, wm, L) {
+  try {
+    const { PDFName, PDFString } = L;
+    const info = out.getInfoDict();
+    const payload = JSON.stringify({ on: true, text: wm.text, angle: wm.angle, opacity: wm.opacity, mode: wm.mode, b: wm.b !== false, i: !!wm.i, musicOnly: !!wm.musicOnly });
+    info.set(PDFName.of('GlisscoreWatermark'), PDFString.of(payload));
+  } catch (e) {}
+}
+async function applyPdfProtect(out, prot) {
+  if (!prot || !prot.on || typeof out.encrypt !== 'function') return;
+  const chg = prot.changes || 'none';
+  const perms = {
+    printing: prot.printing === 'none' ? false : (prot.printing || 'highResolution'),
+    modifying: chg === 'any',
+    copying: !!prot.copy,
+    annotating: chg === 'annotate' || chg === 'any',
+    fillingForms: chg === 'forms' || chg === 'annotate' || chg === 'any',
+    contentAccessibility: prot.a11y !== false,
+    documentAssembly: chg === 'assembly' || chg === 'any'
+  };
+  if (prot.lock === 'open') {
+    await out.encrypt({ userPassword: prot.pw1, ownerPassword: prot.pw1 });
+  } else if (prot.lock === 'both') {
+    await out.encrypt({ userPassword: prot.pw1, ownerPassword: prot.pw2, permissions: perms });
+  } else {
+    await out.encrypt({ ownerPassword: prot.pw1, permissions: perms });
+  }
+}
+async function buildPdfBlob(r, ui, opts) {
   const L = await loadPdfLib(), { PDFDocument, StandardFonts, degrees, rgb } = L;
-  const enc = !!S.pdf.enc;          // encrypted content cannot be copied by pdf-lib, so every page is drawn from pdf.js (which has the password) and saved as a picture
-  const srcDoc = enc ? null : await PDFDocument.load(new Uint8Array(await S.pdf.file.arrayBuffer()), { ignoreEncryption: true });
+  opts = opts || {};
+  const files = opts.fileEntry ? [opts.fileEntry] : (PE.files && PE.files.length ? PE.files : (S.pdf && S.pdf.files && S.pdf.files.length ? S.pdf.files : [{ id: 0, file: S.pdf.file, doc: S.pdf.doc, n: S.pdf.n, offset: 0, aspect0: S.pdf.aspect0, enc: !!S.pdf.enc, ownerPass: '' }]));
+  const srcCache = new Map();
+  const getSrcDoc = async f => {
+    if (srcCache.has(f.id)) return srcCache.get(f.id);
+    // Unlocked restricted PDFs (ownerPass set) load losslessly as vector; open-locked PDFs still rasterize
+    if (f.enc && !f.ownerPass) { srcCache.set(f.id, null); return null; }
+    const loadOpts = f.ownerPass ? { password: f.ownerPass } : { ignoreEncryption: true };
+    const sd = await PDFDocument.load(new Uint8Array(await f.file.arrayBuffer()), loadOpts);
+    stripOldWatermarkLayer(sd, L);
+    srcCache.set(f.id, sd);
+    return sd;
+  };
   const out = await PDFDocument.create(), wm = r.wm, font = await out.embedFont(wm.b === false ? (wm.i ? StandardFonts.HelveticaOblique : StandardFonts.Helvetica) : (wm.i ? StandardFonts.HelveticaBoldOblique : StandardFonts.HelveticaBold)), text = (wm.text || '').trim();
-  const keep = recipeKeep(r); ui && ui('Processing');
+  const keep = opts.keepIds || recipeKeep(r); ui && ui('Processing');
+  let wmOcgRef = null, wmUsed = false;
   for (let ki = 0; ki < keep.length; ki++) {
     const id = keep[ki]; ui && ui('Processing', ki / keep.length); await tick();
-    const sl = r.slots[id]; let pg, R0, dimGeo = null;          // dimGeo: where a vector page shows its Dim boxes (a page drawn as a picture already has them in it)
-    if (sl.warp || sl.bg || sl.sp || erKey(sl) || enc) {          // an erased page is written as a picture, so the erased marks are gone from the file, not covered             // a page that needed bending flat, or cleaned, is drawn once from the original scan and saved as a high-quality JPEG (a page that needed bending flat: 200 dpi; a cleaned page: the scan's own resolution, up to 300 dpi)
-      const srcPage = enc ? await pdfjsPageBoxes(S.pdf.doc, sl.src) : srcDoc.getPage(sl.src), intrR = ((srcPage.getRotation().angle || 0) % 360 + 360) % 360, rot = ((sl.rot || 0) % 360 + 360) % 360, cr = sl.crop || [0, 0, 1, 1], mb = pdfVisibleBox(srcPage);
+    const sl = r.slots[id]; if (!sl) continue;
+    const hit = opts.fileEntry ? { file: opts.fileEntry, local: sl.src - opts.fileEntry.offset } : pdfFileOf(sl.src, files);
+    const f = hit ? hit.file : files[0], localSrc = hit ? hit.local : sl.src;
+    const srcDoc = await getSrcDoc(f), enc = !srcDoc, asp0 = opts.fileEntry ? f.aspect0 : S.pdf.aspect0;
+    let pg, R0, dimGeo = null;
+    if (sl.warp || sl.bg || sl.sp || erKey(sl) || enc) {
+      const srcPage = enc ? await pdfjsPageBoxes(S.pdf.doc, sl.src) : srcDoc.getPage(localSrc), intrR = ((srcPage.getRotation().angle || 0) % 360 + 360) % 360, rot = ((sl.rot || 0) % 360 + 360) % 360, cr = sl.crop || [0, 0, 1, 1], mb = pdfVisibleBox(srcPage);
       const Ws = intrR % 180 ? mb.height : mb.width, Hs = intrR % 180 ? mb.width : mb.height, cw = (cr[2] - cr[0]) * Ws, chh = (cr[3] - cr[1]) * Hs, vw0 = rot % 180 ? chh : cw, vh0 = rot % 180 ? cw : chh;
-      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : S.pdf.aspect0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1, f = sl.bg || sl.sp || erKey(sl) || (enc && !sl.warp) ? Math.min(300 / 72, (await pdfNativeScale(S.pdf.doc, sl.src)) || 300 / 72, 4200 / Math.max(vw0, vh0)) : Math.min(200 / 72, 3600 / Math.max(vw0, vh0));
-      const cv = await renderPdfPage(S.pdf.doc, sl.src, Math.round(vw0 * f), Math.round(vh0 * f), rot, null, slotGeo(sl));
+      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : asp0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1, fac = sl.bg || sl.sp || erKey(sl) || (enc && !sl.warp) ? Math.min(300 / 72, (await pdfNativeScale(S.pdf.doc, sl.src)) || 300 / 72, 4200 / Math.max(vw0, vh0)) : Math.min(200 / 72, 3600 / Math.max(vw0, vh0));
+      const cv = await renderPdfPage(S.pdf.doc, sl.src, Math.round(vw0 * fac), Math.round(vh0 * fac), rot, null, slotGeo(sl));
       const jpg = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92)), img = await out.embedJpg(new Uint8Array(await jpg.arrayBuffer()));
-      pg = out.addPage([tw0, th0]); R0 = 0; if (fit) { const pc = paperOf(cv); pg.drawRectangle({ x: 0, y: 0, width: tw0, height: th0, color: rgb(pc[0] / 255, pc[1] / 255, pc[2] / 255), borderWidth: 0 }); }          // the padding is the page's own paper (read from the cleaned picture)
+      pg = out.addPage([tw0, th0]); R0 = 0; if (fit) { const pc = paperOf(cv); pg.drawRectangle({ x: 0, y: 0, width: tw0, height: th0, color: rgb(pc[0] / 255, pc[1] / 255, pc[2] / 255), borderWidth: 0 }); }
       pg.drawImage(img, { x: tw0 / 2 - vw0 * sc / 2, y: th0 / 2 - vh0 * sc / 2, width: vw0 * sc, height: vh0 * sc });
-    } else if (r.size || sl.crop || sl.skew || sl.vskew) {             // resized, cropped or straightened: each page is placed on a new page and cut to its crop (still vector, nothing re-drawn as a picture)
-      const srcPage = srcDoc.getPage(sl.src), vb = pdfVisibleBox(srcPage), emb = await out.embedPage(srcPage, { left: vb.x, bottom: vb.y, right: vb.x + vb.width, top: vb.y + vb.height }), { pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, clip, endPath, concatTransformationMatrix } = L;
+    } else if (r.size || sl.crop || sl.skew || sl.vskew) {
+      const srcPage = srcDoc.getPage(localSrc), vb = pdfVisibleBox(srcPage), emb = await out.embedPage(srcPage, { left: vb.x, bottom: vb.y, right: vb.x + vb.width, top: vb.y + vb.height }), { pushGraphicsState, popGraphicsState, moveTo, lineTo, closePath, clip, endPath, concatTransformationMatrix } = L;
       const intrR = ((srcPage.getRotation().angle || 0) % 360 + 360) % 360, rot = ((sl.rot || 0) % 360 + 360) % 360, cr = sl.crop || [0, 0, 1, 1], W0 = emb.width, H0 = emb.height;
-      const K = intrR === 0 ? new DOMMatrix([1, 0, 0, -1, 0, H0]) : intrR === 90 ? new DOMMatrix([0, 1, 1, 0, 0, 0]) : intrR === 180 ? new DOMMatrix([-1, 0, 0, 1, W0, 0]) : new DOMMatrix([0, -1, -1, 0, H0, W0]);          // the page's own coordinates to the picture the viewer shows (y down)
+      const K = intrR === 0 ? new DOMMatrix([1, 0, 0, -1, 0, H0]) : intrR === 90 ? new DOMMatrix([0, 1, 1, 0, 0, 0]) : intrR === 180 ? new DOMMatrix([-1, 0, 0, 1, W0, 0]) : new DOMMatrix([0, -1, -1, 0, H0, W0]);
       const Ws = intrR % 180 ? H0 : W0, Hs = intrR % 180 ? W0 : H0, cw = (cr[2] - cr[0]) * Ws, chh = (cr[3] - cr[1]) * Hs, vw0 = rot % 180 ? chh : cw, vh0 = rot % 180 ? cw : chh;
-      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : S.pdf.aspect0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1;
+      const fit = r.size ? sizeDims(r.size, r.each ? vw0 / vh0 : asp0 * (cr[2] - cr[0]) / (cr[3] - cr[1])) : null, tw0 = fit ? fit[0] * 72 : vw0, th0 = fit ? fit[1] * 72 : vh0, sc = fit ? Math.min(tw0 / vw0, th0 / vh0) : 1;
       const m = new DOMMatrix(); m.translateSelf(tw0 / 2, th0 / 2); m.scaleSelf(sc); m.rotateSelf(rot); m.translateSelf(-(cr[0] + cr[2]) / 2 * Ws, -(cr[1] + cr[3]) / 2 * Hs);
       m.translateSelf(Ws / 2, Hs / 2); m.multiplySelf(skewMat(sl.skew, sl.vskew)); m.translateSelf(-Ws / 2, -Hs / 2);
       const T = new DOMMatrix([1, 0, 0, -1, 0, th0]).multiply(m).multiply(K), hw = vw0 * sc / 2, hh = vh0 * sc / 2, ox = tw0 / 2, oy = th0 / 2;
       pg = out.addPage([tw0, th0]); R0 = 0; dimGeo = { rot, cr, a: [ox - hw, oy - hh, hw * 2, hh * 2] };
-      if (fit) { const pc = paperOf(S.thumbs[sl.src] || await renderPdfPage(S.pdf.doc, sl.src, 60, 80)); pg.drawRectangle({ x: 0, y: 0, width: tw0, height: th0, color: rgb(pc[0] / 255, pc[1] / 255, pc[2] / 255), borderWidth: 0 }); }          // the padding is the page's own paper, drawn behind the page (which stays vector)
+      if (fit) { const pc = paperOf(S.thumbs[sl.src] || await renderPdfPage(S.pdf.doc, sl.src, 60, 80)); pg.drawRectangle({ x: 0, y: 0, width: tw0, height: th0, color: rgb(pc[0] / 255, pc[1] / 255, pc[2] / 255), borderWidth: 0 }); }
       pg.pushOperators(pushGraphicsState(), moveTo(ox - hw, oy - hh), lineTo(ox + hw, oy - hh), lineTo(ox + hw, oy + hh), lineTo(ox - hw, oy + hh), closePath(), clip(), endPath(), concatTransformationMatrix(T.a, T.b, T.c, T.d, T.e, T.f));
       pg.drawPage(emb, { x: 0, y: 0, xScale: 1, yScale: 1 });
       pg.pushOperators(popGraphicsState());
     } else {
-      [pg] = await out.copyPages(srcDoc, [sl.src]);
+      [pg] = await out.copyPages(srcDoc, [localSrc]);
       R0 = ((pg.getRotation().angle || 0) + (sl.rot || 0)) % 360; pg.setRotation(degrees(R0)); out.addPage(pg); dimGeo = { rot: sl.rot || 0, cr: null, a: null };
     }
     if (dimGeo && dimKey(sl)) {
       const { width: W, height: H } = pg.getSize(), swap = R0 % 180 !== 0, Wv = swap ? H : W, Hv = swap ? W : H, a = dimGeo.a || [0, 0, Wv, Hv];
-      const at = (xv, y) => { const yv = Hv - y; return R0 === 0 ? [xv, yv] : R0 === 90 ? [W - yv, xv] : R0 === 180 ? [W - xv, H - yv] : [yv, H - xv]; };          // a seen position (y down) to the page's own coordinates
+      const at = (xv, y) => { const yv = Hv - y; return R0 === 0 ? [xv, yv] : R0 === 90 ? [W - yv, xv] : R0 === 180 ? [W - xv, H - yv] : [yv, H - xv]; };
       sl.dim.forEach(b => { const q = dimRect(b, dimGeo.rot, dimGeo.cr, a[0], a[1], a[2], a[3]), A = at(q[0], q[1]), B = at(q[0] + q[2], q[1] + q[3]);
         pg.drawRectangle({ x: Math.min(A[0], B[0]), y: Math.min(A[1], B[1]), width: Math.abs(A[0] - B[0]), height: Math.abs(A[1] - B[1]), color: rgb(1, 1, 1), opacity: DIM_ALPHA, borderWidth: 0 }); });
     }
-    if (wm.on && text && !sl.nw) {
-      const { width: W, height: H } = pg.getSize(), swap = R0 % 180 !== 0, Wv = swap ? H : W, Hv = swap ? W : H;      // the page as it is seen
-      const lay = wmLayout(Wv, Hv, wm, s => font.widthOfTextAtSize(text, s));
-      const beta = (wm.angle + R0) * Math.PI / 180, tw = font.widthOfTextAtSize(text, lay.size);
-      lay.items.forEach(it => {
-        const xv = it.x, yv = Hv - it.y;                                                  // seen position, y up
-        let cx, cy; if (R0 === 0) { cx = xv; cy = yv; } else if (R0 === 90) { cx = W - yv; cy = xv; } else if (R0 === 180) { cx = W - xv; cy = H - yv; } else { cx = yv; cy = H - xv; }
-        const dx = Math.cos(beta), dy = Math.sin(beta), nx = -Math.sin(beta), ny = Math.cos(beta), up = lay.size * 0.35;
-        pg.drawText(text, { x: cx - dx * tw / 2 - nx * up, y: cy - dy * tw / 2 - ny * up, size: lay.size, font, rotate: degrees(beta * 180 / Math.PI), opacity: clamp(wm.opacity, 5, 60) / 100, color: rgb(0, 0, 0) });
-      });
+    if (wmForSlot(wm, sl)) {
+      if (!wmOcgRef) wmOcgRef = createWatermarkOcg(out, L);
+      drawWatermarkOcg(pg, out, wmOcgRef, font, wm, R0, L);
+      wmUsed = true;
     }
   }
+  if (wmUsed && text) writeWatermarkMeta(out, wm, L);
+  if (r.protect && r.protect.on) await applyPdfProtect(out, r.protect);
   ui && ui('Processing', 1);
   return new Blob([await out.save()], { type: 'application/pdf' });
 }
@@ -1276,22 +2005,54 @@ async function pdfNativeScale(doc, idx) {
     try { page.cleanup(); } catch (e) {} return best;
   } catch (e) { return 0; }
 }
-/* Export works from a copy of the page edits as they are now: edits made while it runs do not reach it (the same as the audio export). The button fills as it goes, Stop ends it, and closing the editor asks first. */
+/* Export works from a copy of the page edits as they are now: progress shows in the shared .wait-pill over .pe-body, Stop ends it, and closing the editor asks first. */
 async function peExportPdf() {
-  const btn = $('#peExport'), r = PE.d && peCopy(PE.d); if (!r || !S.pdf || !S.pdf.file || PE.exporting) return;
-  const lb = btn.querySelector('span'), label = lb.textContent, stop = $('#peExpStop'); let last = '';
+  const btn = $('#peExport'), r = PE.d && peSnap(); if (!r || !S.pdf || !S.pdf.file || PE.exporting) return;
+  if (r.wm.on && r.wm.musicOnly) await peWmEnsureMusic();
+  const stop = $('#peExpStop');
   PE.exporting = true; PE.expStop = false; stop.hidden = false; btn.disabled = true;
   const ui = (text, f) => {
     if (PE.expStop) throw new Error('export stopped');
-    const t = f == null ? text + '…' : text + ' ' + Math.min(100, Math.floor(f * 100)) + '%'; if (t === last) return; last = t;
-    btn.classList.add('exporting'); btn.style.setProperty('--p', f == null ? 0 : Math.min(1, f).toFixed(3)); if (f == null) lb.innerHTML = dotsHTML(t); else lb.textContent = t;
+    peProg('#peExport', f == null ? 0 : Math.min(100, Math.round(f * 100)));
   };
+  const safeName = s => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  const safeSuffix = (s, dflt) => { const t = String(s == null ? '' : s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+$/, ''); return t.trim() ? t : dflt; };          // a suffix keeps its leading space (" - Edited")
   try {
-    const blob = await buildPdfBlob(r, ui);
-    const name = (S.pdf.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Score') + ' - Edited.pdf';
-    await saveFile(blob, name); toast(tx('pe.saved', { n: recipeKeep(r).length, mb: (blob.size / 1048576).toFixed(1) }));
+    const fids = PE.batch ? (r.fileOrder || []) : [PE.activeFileId || (PE.files[0] && PE.files[0].id)];
+    const entries = fids.map(fid => peFileById(fid)).filter(Boolean);
+    if (PE.batch && r.batchOut === 'separate' && entries.length > 1) {
+      const zipEntries = [], usedNames = new Set(), suffix = r.batchName != null ? r.batchName : ' - Edited';
+      for (let i = 0; i < entries.length; i++) {
+        const f = entries[i];
+        const keepIds = r.order.filter(id => !r.slots[id].x && peSlotFileId(r.slots[id]) === f.id);
+        const blob = await buildPdfBlob(r, (_, frac) => ui('Processing', (i + (frac || 0)) / entries.length), { fileEntry: f, keepIds });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let base = (safeName(f.name) || ('Score ' + (i + 1))) + safeSuffix(suffix, ' - Edited'), outName = base + '.pdf', n = 2;
+        while (usedNames.has(outName.toLowerCase())) { outName = base + ' (' + n++ + ').pdf'; }
+        usedNames.add(outName.toLowerCase());
+        zipEntries.push({ name: outName, bytes });
+        f.done = true;
+        if (PE.batch) { const c = $('#peGrid').querySelector('.page-card[data-fid="' + f.id + '"]'); if (c && !c.querySelector('.pe-stack-pill.done')) { const p = document.createElement('span'); p.className = 'pe-stack-pill done'; p.textContent = tx('pdf.done.pill'); const top = c.querySelector('.stack-top'); if (top) top.appendChild(p); } }
+      }
+      const zipBlob = buildZipBlob(zipEntries);
+      await saveFile(zipBlob, 'glisscore-batch.zip');
+      toast(tx('pe.batch.saved', { n: zipEntries.length, mb: (zipBlob.size / 1048576).toFixed(1) }));
+    } else if (PE.batch && r.batchOut === 'combine') {
+      const blob = await buildPdfBlob(r, ui);
+      const name = (safeName(r.batchName) || 'Combined') + '.pdf';
+      await saveFile(blob, name);
+      toast(tx('pe.batch.combined', { n: recipeKeep(r).length, mb: (blob.size / 1048576).toFixed(1) }));
+    } else {
+      const f = entries[0], keepIds = entries.length === 1 && PE.files.length > 1 ? r.order.filter(id => !r.slots[id].x && peSlotFileId(r.slots[id]) === f.id) : null;
+      const blob = await buildPdfBlob(r, ui, f ? { fileEntry: f, keepIds } : null);
+      const baseName = (f ? f.name : S.pdf.name);
+      const suffix = PE.batch ? safeSuffix(r.batchName, ' - Edited') : ' - Edited';
+      const name = (safeName(baseName) || 'Score') + suffix + '.pdf';
+      await saveFile(blob, name);
+      toast(tx('pe.saved', { n: (keepIds || recipeKeep(r)).length, mb: (blob.size / 1048576).toFixed(1) }));
+    }
   } catch (e) { if (PE.expStop) toast(tx('pe.expstop')); else { console.error(e); toast(e && e.message === 'offline' ? tx('pe.offline') : tx('pe.savefail'), 'long'); } }
-  finally { PE.exporting = false; PE.expStop = false; stop.hidden = true; btn.classList.remove('exporting'); btn.style.removeProperty('--p'); lb.textContent = label; if (PE.d) { const eb = $('#peExport'); eb.disabled = !!pdfWhy(); } else btn.disabled = false; }
+  finally { PE.exporting = false; PE.expStop = false; stop.hidden = true; peProg('#peExport', null); if (PE.d) peState(); else btn.disabled = false; }
 }
 const peLeave = () => PE.exporting ? askWarn('Close the editor?', 'PDF is still exporting. Closing now stops it and saves nothing.', 'Stop export and close', 'Keep exporting') : Promise.resolve(true);
 /* ---- Dim: the user draws boxes on a page; the music under a box is drawn faded in the grid, the large view, the video, and the exported PDF ----
@@ -1479,13 +2240,20 @@ function peBind() {
   if (window.ResizeObserver) new ResizeObserver(() => { const w = grid.getBoundingClientRect().width; if (w !== PE.gw) { PE.gw = w; if (!PE.zRaf) peGridMetrics(); } }).observe(grid);          // the cards' bands follow where the cards sit when the window or the number of columns changes
   grid.addEventListener('click', e => {
     if (PE.justDragged) return;
-    const card = e.target.closest('.page-card'); if (!card) return;
+    const card = e.target.closest('.page-card');
+    if (!card) {
+      if (PE.batch && PE.mode === 'pages' && PE.batchSel.size) { PE.batchSel.clear(); peState(); }
+      return;
+    }
     const tool = e.target.closest('[data-act]');
+    if (PE.batch) { peStackClick(+card.dataset.fid, e, tool ? tool.dataset.act : null); return; }
     if (e.shiftKey && !tool && PE.anchor && PE.anchor.mode === PE.mode && PE.anchor.id !== +card.dataset.id && (PE.mode === 'pages' || peTickMode()) && peRangeClick(+card.dataset.id)) return;
     peAct(tool ? tool.dataset.act : 'toggle', +card.dataset.id);
   });
-  grid.addEventListener('dblclick', e => {          // a quick double-click opens the large view where the corner button does; its two clicks have ticked and unticked the page, so the tick is as it was
-    const card = e.target.closest('.page-card'); if (!card || e.target.closest('[data-act]') || !peOneMode()) return; peOneOpen(+card.dataset.id);
+  grid.addEventListener('dblclick', e => {
+    const card = e.target.closest('.page-card'); if (!card || e.target.closest('[data-act]')) return;
+    if (PE.batch) { if (PE.mode === 'pages') peSetBatch(false, +card.dataset.fid); return; }
+    if (!peOneMode()) return; peOneOpen(+card.dataset.id);
   });
   grid.addEventListener('pointerdown', e => {
     const card = e.target.closest('.page-card'); if (!card || e.button !== 0 || e.target.closest('[data-act]') || PE.mode !== 'pages') return;          // pages are reordered in Arrange; elsewhere a tap only ticks
@@ -1505,8 +2273,14 @@ function peBind() {
   PE_HIST.bind(); MAIN_HIST.bind(); $('#peUndo').addEventListener('click', peUndo); $('#peRedo').addEventListener('click', peRedo); $('#peReset').addEventListener('click', peReset);
   /* Select all / Deselect all work on whichever tick is showing: pages used in the video, pages that get the tool, or pages that get the watermark (a video always keeps its first page) */
   const peSelAll = yes => {
-    const d = PE.d, m = PE.mode, live = d.order.filter(id => !d.slots[id].x && !(m === 'split' && d.slots[id].half));
-    if (m === 'pages') { pePush(); if (yes) d.order.forEach(id => { d.slots[id].x = false; }); else { const keep = d.order.find(id => !d.slots[id].x); d.order.forEach(id => { d.slots[id].x = id !== keep; }); } }
+    const d = PE.d, m = PE.mode;
+    if (PE.batch) {
+      const skip = PE.batchSkip[m] || (PE.batchSkip[m] = new Set());
+      (d.fileOrder || []).forEach(fid => { const f = peFileById(fid); if (!f || f.restricted) return; if (yes) skip.delete(fid); else skip.add(fid); });
+      peState(); peRepaint(); return;
+    }
+    const live = peActiveOrder().filter(id => !d.slots[id].x && !(m === 'split' && d.slots[id].half));
+    if (m === 'pages') { pePush(); if (yes) peActiveOrder().forEach(id => { d.slots[id].x = false; }); else { const keep = peActiveOrder().find(id => !d.slots[id].x); peActiveOrder().forEach(id => { d.slots[id].x = id !== keep; }); } }
     else if (m === 'wm') { if (d.wm.on) { pePush(); live.forEach(id => { d.slots[id].nw = !yes; }); } else PE.wmSel = yes ? null : new Set(); peRepaint(); }
     else if (m === 'split') { PE.splitSel = PE.splitSel || new Set(); live.forEach(id => { if (yes) PE.splitSel.add(id); else PE.splitSel.delete(id); }); }
     else live.forEach(id => { if (yes) PE.skip.delete(id); else PE.skip.add(id); });
@@ -1516,6 +2290,90 @@ function peBind() {
   $('#peAll').addEventListener('click', () => peSelAll(true)); $('#peNone').addEventListener('click', () => peSelAll(false));
   const wmPush = () => { if (!PE.wmQuiet) pePush(); PE.wmQuiet = true; clearTimeout(PE.wmT); PE.wmT = setTimeout(() => { PE.wmQuiet = false; }, 900); };       // one undo step per burst of typing or dragging
   peCropBind(); peBtnPlace(); new ResizeObserver(peBtnPlace).observe($('#pdfDlg')); $('#peRailCur').addEventListener('click', () => peRailOpen(!$('#peRail').classList.contains('open'))); $('#peRail').addEventListener('click', e => { const b = e.target.closest('.pe-tab'); if (b) peTool(b.dataset.tool); });
+  /* Sidebar keyboard navigation (skipping hidden Dim) + Batch Fix drag handles */
+  $('#peRail').addEventListener('keydown', e => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    const dir = e.key === 'ArrowUp' ? -1 : 1;
+    const grip = e.target.closest('.pe-grip');
+    if (grip && PE.batch) { e.preventDefault(); e.stopPropagation(); peFixReorder(grip.dataset.grip, dir); return; }
+    const tab = e.target.closest('.pe-tab'); if (!tab) return;
+    const row = tab.closest('.pe-tab-row');
+    if (e.altKey && row && PE.batch) { e.preventDefault(); e.stopPropagation(); peFixReorder(row.dataset.fix, dir); return; }
+    const vis = Array.from(document.querySelectorAll('#peRail .pe-tab:not([hidden])')), i = vis.indexOf(tab), j = i + dir;
+    if (i >= 0 && j >= 0 && j < vis.length) { e.preventDefault(); e.stopPropagation(); vis[j].focus(); }
+  });
+  { // Straight-line vertical pointer dragging on Batch Fix drag handles
+    const fixList = $('#peFixList'); let fd = null;
+    fixList.addEventListener('pointerdown', e => {
+      const grip = e.target.closest('.pe-grip'); if (!grip || !PE.batch || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const row = grip.closest('.pe-tab-row');
+      grip.setPointerCapture(e.pointerId);
+      row.classList.add('dragging');
+      fd = { key: row.dataset.fix, row, grip, pid: e.pointerId, y0: e.clientY, before: peSnap(), moved: false };
+    });
+    fixList.addEventListener('pointermove', e => {
+      if (!fd || e.pointerId !== fd.pid) return;
+      const dy = e.clientY - fd.y0;
+      fd.row.style.transform = 'translateY(' + dy + 'px)';
+      const rows = Array.from(fixList.children), i = rows.indexOf(fd.row), r = fd.row.getBoundingClientRect(), mid = r.top + r.height / 2;
+      let swap = -1;
+      if (i > 0 && mid < rows[i - 1].getBoundingClientRect().top + rows[i - 1].offsetHeight / 2) swap = i - 1;
+      else if (i < rows.length - 1 && mid > rows[i + 1].getBoundingClientRect().top + rows[i + 1].offsetHeight / 2) swap = i + 1;
+      if (swap >= 0) {
+        const was = new Map(rows.map(el => [el, el.getBoundingClientRect()]));
+        const ord = PE.d.fixOrder.slice(); ord.splice(i, 1); ord.splice(swap, 0, fd.key); PE.d.fixOrder = ord;
+        peSyncFixDom(); fd.moved = true; fd.y0 = e.clientY; fd.row.style.transform = '';
+        if (!reducedMotion()) rows.forEach(el => { if (el === fd.row) return; const b = was.get(el), a = el.getBoundingClientRect(), d = b.top - a.top; if (Math.abs(d) > 0.5 && el.animate) el.animate([{ transform: 'translateY(' + d + 'px)' }, { transform: 'none' }], peRollT()); });
+        peRailSel(true);
+      }
+    });
+    const endFix = e => {
+      if (!fd || (e.type !== 'lostpointercapture' && e.pointerId !== fd.pid)) return;
+      try { fd.grip.releasePointerCapture(fd.pid); } catch (_) {}
+      fd.row.classList.remove('dragging'); fd.row.style.transform = '';
+      if (fd.moved) { PE.undo.push(fd.before); PE.redo = []; peState(); }
+      fd = null;
+    };
+    fixList.addEventListener('pointerup', endFix); fixList.addEventListener('pointercancel', endFix); fixList.addEventListener('lostpointercapture', endFix);
+  }
+  /* Header Batch toggle & Back button, Batch Arrange controls, Watermark Music only, and Protect controls */
+  $('#peBatchBtn').addEventListener('click', () => peSetBatch(true));
+  $('#peBatchBack').addEventListener('click', () => peSetBatch(false, PE.activeFileId || (PE.d && PE.d.fileOrder && PE.d.fileOrder[0])));
+  $('#peBatchAddIn').addEventListener('change', e => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) peHandleDrop(fs); });
+  document.querySelectorAll('input[name=peBatchOut]').forEach(r => r.addEventListener('change', e => {
+    if (!PE.d) return;
+    PE.d.batchOut = e.target.value;
+    if (PE.d.batchOut === 'combine' && (!PE.d.batchName || PE.d.batchName === ' - Edited')) PE.d.batchName = 'Combined';
+    else if (PE.d.batchOut === 'separate' && (!PE.d.batchName || PE.d.batchName === 'Combined')) PE.d.batchName = ' - Edited';
+    peState();
+  }));
+  $('#peBatchName').addEventListener('input', e => { if (PE.d) PE.d.batchName = e.target.value; });
+  $('#peBatchSort').addEventListener('change', e => peBatchSort(e.target.value));
+  $('#peWmMusic').addEventListener('change', async e => {
+    if (!PE.d) return;
+    pePush(); PE.d.wm.musicOnly = !!e.target.checked;
+    if (PE.d.wm.musicOnly) await peWmEnsureMusic();
+    peWmTouch();
+  });
+  document.querySelectorAll('input[name=peProtLock]').forEach(r => r.addEventListener('change', e => {
+    if (!PE.d) return; PE.d.protect.lock = e.target.value; peProtRefresh(); peActs();
+  }));
+  ['peProtPw1', 'peProtPw2'].forEach(id => $('#' + id).addEventListener('input', e => {
+    if (!PE.d) return; PE.d.protect[id === 'peProtPw1' ? 'pw1' : 'pw2'] = e.target.value; peProtRefresh(); peActs();
+  }));
+  document.querySelectorAll('#peViewProtect .pw-eye').forEach(b => b.addEventListener('click', () => {
+    const inp = $('#' + b.dataset.eye); if (!inp) return;
+    const show = inp.type === 'password'; inp.type = show ? 'text' : 'password';
+    b.setAttribute('aria-pressed', String(show)); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  }));
+  document.querySelectorAll('input[name=peProtPrint]').forEach(r => r.addEventListener('change', e => {
+    if (!PE.d) return; PE.d.protect.printing = e.target.value; peActs();
+  }));
+  $('#peProtChg').addEventListener('change', e => { if (!PE.d) return; PE.d.protect.changes = e.target.value; peActs(); });
+  $('#peProtCopy').addEventListener('change', e => { if (!PE.d) return; PE.d.protect.copy = !!e.target.checked; peActs(); });
+  $('#peProtA11y').addEventListener('change', e => { if (!PE.d) return; PE.d.protect.a11y = !!e.target.checked; peActs(); });
+  peApplyClick('#peProtGo', () => { pePush(); PE.d.protect.on = true; peState(); }, () => { pePush(); PE.d.protect.on = false; peState(); });
   const rzOpt = b => { const k = b.dataset.k;
     if (k === 'orig') { PE.rzCustom = false; rzPick(null); }
     else if (k === 'custom') { PE.rzCustom = true; if (PE.rzMem) rzPick({ w: PE.rzMem.w, h: PE.rzMem.h }); else rzRefresh(); cuOpen(b, true, true); }          // the size typed last comes back; the first time the blanks are empty and nothing is picked until both are typed
@@ -1536,7 +2394,7 @@ function peBind() {
   $('#peRzShape').addEventListener('change', e => { if (e.target.name === 'peRzOr') rzPickShape(e.target.value === 'each'); });
   $('#peRzGo').addEventListener('click', () => { if (!$('#peRzGo').disabled) peSetSize(rzShown(), rzEach()); });
   $('#peRzGrid').addEventListener('input', e => { if (e.target.closest('.cu-field')) rzApply(e); });          // the blanks are built with the size cards, so they are listened to through the grid
-  peApplyClick('#peWmAdd', () => { pePush(); peWmSet(true); peRender(false); edSay('pe', 'wm'); }, () => { pePush(); peWmSet(false); peRender(false); });
+  peApplyClick('#peWmAdd', async () => { pePush(); peWmSet(true); if (PE.d.wm.musicOnly) await peWmEnsureMusic(); peRender(false); edSay('pe', 'wm'); }, () => { pePush(); peWmSet(false); peRender(false); });
   $('#peWmText').addEventListener('input', e => { wmPush(); PE.d.wm.text = e.target.value; peWmTouch(); });
   { // Direction's Custom: the word turns into the degrees to type. The value typed is kept (PE.wmDeg) and comes back on the next click; a blank left empty returns to the choice before it
     const deg = $('#peWmDeg'), cu = deg.closest('.cu'); let ptr = false;
@@ -1567,6 +2425,11 @@ function peBind() {
   $('#peCancel').addEventListener('click', () => peLeave().then(ok => { if (ok) closePdfEditor(); })); $('#peDone').addEventListener('click', () => peLeave().then(ok => { if (ok) peApply(); })); $('#peExpStop').addEventListener('click', () => { PE.expStop = true; });
 }
 function peKey(e) {
+  const inField = !!(e.target && e.target.closest && e.target.closest('input[type=text], input[type=password], input[type=number], textarea'));
+  if (inField) {
+    if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') return;          // native text undo inside text/password inputs
+  }
   if (e.key === ' ' && PE.mode === 'clean' && PE.erOn && PE.one != null && $('#peCropStage').matches(':hover') && !(e.target.closest && e.target.closest('input, select, textarea'))) { e.preventDefault(); erSpace(true); return; }          // over the page, Space holds it for dragging; elsewhere it presses the focused button
   if ((e.key === 'e' || e.key === 'E') && PE.mode === 'clean' && PE.one != null && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target.closest && e.target.closest('input, select, textarea'))) { e.preventDefault(); erToggle(); return; }
   if (e.key === 'Escape') { e.preventDefault(); if (PE_ER.G) { PE_ER.G = null; erPaint(); } else if (PE.erOn) { erToggle(false); } else if (PE.drag) { peDragEnd(true); } else if (PE.one != null) peOneClose(); else if (PE.mode !== 'pages') peTool('pages'); else peLeave().then(ok => { if (ok) closePdfEditor(); }); return; }

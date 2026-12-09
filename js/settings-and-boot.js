@@ -44,7 +44,7 @@ function buildExport(kind) {
     else if (S.pendingPages) o.pages = S.pendingPages;
     else if (S.pendingOmit && S.pendingOmit.size) o.omit = Array.from(S.pendingOmit).sort((a, b) => a - b);
     { const z = S.pdf ? S.pdf.size : S.pendingSize; if (z) { o.resize = { w: z.w, h: z.h }; if (S.pdf ? S.pdf.each : z.each) o.resize.each = true; } }
-    { const w = S.pdf ? S.pdf.wm : S.pendingWm ? wmFromJson(S.pendingWm) : null; if (w && w.on) o.watermark = { on: true, text: w.text, angle: w.angle, opacity: w.opacity, mode: w.mode, b: w.b, i: w.i }; }
+    { const w = S.pdf ? S.pdf.wm : S.pendingWm ? wmFromJson(S.pendingWm) : null; if (w && w.on) o.watermark = { on: true, text: w.text, angle: w.angle, opacity: w.opacity, mode: w.mode, b: w.b, i: w.i, musicOnly: !!w.musicOnly }; }
     if (S.turnsEdited && S.turns.length) o.turns = S.turns.map(r3);
     if (S.vStart !== 0) o.start = r3(S.vStart);
     if (S.vEndSet != null) o.end = r3(S.vEndSet);
@@ -87,11 +87,11 @@ async function importSettings(file) {
   let adopted = null;
   if (marks) {
     const omit = new Set(Array.isArray(data.omit) ? data.omit.filter(Number.isInteger) : []);
-    const list = Array.isArray(data.pages) ? data.pages.filter(e => e && typeof e === 'object').map(e => ({ p: e.p, r: e.r, x: e.x, c: e.c, n: e.n })) : null;
+    const list = Array.isArray(data.pages) ? data.pages.filter(e => e && typeof e === 'object').map(e => { const o = { p: e.p }; ['r', 'x', 'c', 'n', 'k', 's', 'v', 'w', 'g', 'q', 'h', 'd', 'm', 'b'].forEach(k => { if (e[k] !== undefined) o[k] = e[k]; }); return o; }) : null;
     const wmIn = data.watermark && typeof data.watermark === 'object' ? data.watermark : null;
     const rzIn = data.resize && data.resize.w >= 2 && data.resize.w <= 60 && data.resize.h >= 2 && data.resize.h <= 60 ? { w: +data.resize.w, h: +data.resize.h, each: !!data.resize.each } : null;
     if (S.pdf) { const r = list && recipeFromList(list, S.pdf.n, wmIn); if (r) setRecipe(r); else { setOmit(omit); if (wmIn) { const q = recipeOf(); q.wm = wmFromJson(wmIn); setRecipe(q); } } if (rzIn) { const q = recipeOf(); q.size = { w: rzIn.w, h: rzIn.h }; q.each = rzIn.each; setRecipe(q); } }
-    { const sy = sysListClean(data.systems, S.pdf ? S.pdf.slots.length : 500); if (S.pdf) sysFromList(sy); else S.pendingSys = sy; }
+    { const sy = sysListClean(data.systems, S.pdf ? S.pdf.slots.length : 10000); if (S.pdf) sysFromList(sy); else S.pendingSys = sy; }
     if (!S.pdf) { S.pendingPages = list && list.length ? list : null; S.pendingWm = wmIn; S.pendingSize = rzIn; S.pendingOmit = !S.pendingPages && omit.size ? omit : null; }
     S.vStart = Number.isFinite(data.start) ? data.start : 0; S.vEndSet = Number.isFinite(data.end) ? data.end : null;
     if (vEnd() - S.vStart < 1) { S.vStart = 0; S.vEndSet = null; }
@@ -326,7 +326,7 @@ function initUiExtras() {
   hint.addEventListener('focusout', e => { if (e.target.closest('.term')) setGlow(null); });
   hint.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; const t = e.target.closest('.term'); if (t) { setGlow(t.dataset.glow); glowTimer = setTimeout(() => setGlow(null), 2400); } });
   $('#btnAudioStop').addEventListener('click', () => { loadSeq++; setBusy(''); toast(tx('app.stopped')); });          // the card has no loading chip above it, so it carries its own way to stop
-  $('#chips').addEventListener('click', e => { if (e.target.closest('[data-pages]')) { openPdfEditor(); return; } if (e.target.closest('[data-audio]')) { openAudioEditor(); return; } const cn = e.target.closest('[data-cancel]'); if (cn) { if (cn.dataset.cancel === 'pdf') loadToken++; else loadSeq++; setBusy(''); toast(tx('app.stopped')); return; } const b = e.target.closest('[data-remove]'); if (!b) return; if (b.dataset.remove === 'pdf') removePdf(); else removeAudio(); });          // the X works while a file is still loading too
+  $('#chips').addEventListener('click', e => { if (e.target.closest('[data-pages]')) { openPdfEditor({ batch: !!(S.pdf && S.pdf.files && S.pdf.files.length > 1) }); return; } if (e.target.closest('[data-audio]')) { openAudioEditor(); return; } const cn = e.target.closest('[data-cancel]'); if (cn) { if (cn.dataset.cancel === 'pdf') loadToken++; else loadSeq++; setBusy(''); toast(tx('app.stopped')); return; } const b = e.target.closest('[data-remove]'); if (!b) return; if (b.dataset.remove === 'pdf') removePdf(); else removeAudio(); });          // the X works while a file is still loading too
   $('#btnFull').addEventListener('click', toggleFull); szBind(); speedBind(); splitBind(); selBind(); selMarkBind(); eraseBind(); szApply(false);
   ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { if (FS.on && FS.native && !fsEl()) setFull(false); }));
   ['mousemove', 'pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, wakeFs));
@@ -356,7 +356,7 @@ function boot() {
   $('#btnAudio2').addEventListener('click', () => { if (S.audio) openAudioEditor(); else $('#audioIn').click(); });
   $('#scScore').addEventListener('click', e => { if (!e.target.closest('button')) $('#pdfIn').click(); });
   $('#scAudio').addEventListener('click', e => { if (!e.target.closest('button')) $('#btnAudio2').click(); });
-  $('#pdfIn').addEventListener('change', e => { if (e.target.files[0]) loadPdf(e.target.files[0]); e.target.value = ''; });
+  $('#pdfIn').addEventListener('change', e => { if (e.target.files.length) loadPdf(Array.from(e.target.files)); e.target.value = ''; });
   $('#audioIn').addEventListener('change', e => { if (e.target.files.length) replaceAudio(Array.from(e.target.files)); e.target.value = ''; });
   $('#bAddAudio').addEventListener('click', () => $('#audioAddIn').click());
   $('#audioAddIn').addEventListener('change', e => { if (e.target.files.length) addAudio(Array.from(e.target.files)); e.target.value = ''; });
@@ -395,12 +395,27 @@ function boot() {
     catch (e) { toast(tx('app.savefail', { why: (e && e.message) || 'unknown error' }), 'long'); }
   });
 
-  // drag & drop anywhere
-  let dragDepth = 0;
-  window.addEventListener('dragenter', e => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { dragDepth++; document.body.classList.add('dragging'); e.preventDefault(); } });
+  // drag & drop anywhere (bypass global dropveil when PDF Editor is open, routing to its local drop veil)
+  let dragDepth = 0, peDragDepth = 0;
+  window.addEventListener('dragenter', e => {
+    if (!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'))) return;
+    e.preventDefault();
+    if (!$('#pdfDlg').hidden) { peDragDepth++; $('#pdfDlg .dlg').classList.add('pe-dropping'); return; }
+    dragDepth++; document.body.classList.add('dragging');
+  });
   window.addEventListener('dragover', e => { e.preventDefault(); });
-  window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
-  window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files, tlOnAudioLane(e)); });
+  window.addEventListener('dragleave', () => {
+    if (!$('#pdfDlg').hidden) { peDragDepth = Math.max(0, peDragDepth - 1); if (!peDragDepth) $('#pdfDlg .dlg').classList.remove('pe-dropping'); return; }
+    dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging');
+  });
+  window.addEventListener('drop', e => {
+    e.preventDefault();
+    dragDepth = 0; peDragDepth = 0;
+    document.body.classList.remove('dragging');
+    const peDlgEl = $('#pdfDlg .dlg'); if (peDlgEl) peDlgEl.classList.remove('pe-dropping');
+    if (!$('#pdfDlg').hidden) { if (typeof peHandleDrop === 'function') peHandleDrop(e.dataTransfer.files); return; }
+    handleFiles(e.dataTransfer.files, tlOnAudioLane(e));
+  });
 
   /* Command/Ctrl with + or - zooms the timeline instead of the whole page (0 fits it). Pinch and Ctrl+scroll do the same. */
   const zoomAnchor = () => { const x = t2x(S.time); return x >= 0 && x <= TL.vw ? x : TL.vw / 2; };
@@ -427,7 +442,7 @@ function boot() {
     if (!$('#aeExpDlg').hidden) { if (e.key === 'Escape') { e.preventDefault(); if ($('#aePgWrap').classList.contains('meta')) aePage(false); else aeExpClose(); } return; }
     if (ownsKey(e)) return;          // a control the person is using keeps its own Space and arrows
     if ((e.code === 'Space' || e.key === 'Enter') && tg.closest && tg.closest('.fold-btn')) return;        // a focused heading button keeps its own Space and Enter
-    if (tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (type === 'text' || type === 'color'))) return;
+    if ((tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && (type === 'text' || type === 'color' || type === 'password'))) && !(e.key === 'Escape' && !$('#pdfDlg').hidden)) return;
     if (!$('#howDlg').hidden) { if (e.key === 'Escape') dlgClose($('#howDlg')); return; }
     if (!$('#aboutDlg').hidden) { if (e.key === 'Escape') dlgClose($('#aboutDlg')); return; }
     if (!$('#keysDlg').hidden) { if (e.key === 'Escape') sheetHide($('#keysDlg')); return; }

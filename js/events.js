@@ -9,11 +9,11 @@ function classify(file) {
   return null;
 }
 async function handleFiles(files, onLane) {          // onLane: dropped on the audio lane, where audio files are added to the recording
-  const list = Array.from(files || []); let pdf = null; const audio = [];
-  list.forEach(f => { const k = classify(f); if (k === 'pdf' && !pdf) pdf = f; else if (k === 'audio') audio.push(f); });
-  if (!pdf && !audio.length) { toast(tx('app.badfile')); return; }
-  if (pdf) await loadPdf(pdf);
-  if (audio.length) await (onLane && !pdf && S.audio ? addAudio(audio) : replaceAudio(audio));
+  const list = Array.from(files || []), pdfs = [], audio = [];
+  list.forEach(f => { const k = classify(f); if (k === 'pdf') pdfs.push(f); else if (k === 'audio') audio.push(f); });
+  if (!pdfs.length && !audio.length) { toast(tx('app.badfile')); return; }
+  if (pdfs.length) await loadPdf(pdfs);
+  if (audio.length) await (onLane && !pdfs.length && S.audio ? addAudio(audio) : replaceAudio(audio));
 }
 /* ====================================================================
    Removing files, tap-out mode, settings menu, export warning, full screen

@@ -1,6 +1,9 @@
+@cantoo/pdf-lib (https://github.com/cantoo-scribe/pdf-lib), forked from pdf-lib
+
 MIT License
 
 Copyright (c) 2019 Andrew Dillon
+Copyright (c) Cantoo Scribe contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

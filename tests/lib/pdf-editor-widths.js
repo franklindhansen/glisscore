@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const ok = (n, c, x) => console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
 const URL = 'http://localhost:' + (process.env.PORT || 8123) + '/index.html', FX = process.env.S || 'tests/fixtures';
-const TOOLS = ['pages', 'clean', 'skew', 'crop', 'dim', 'split', 'resize', 'wm'], STEP = +process.env.STEP || 8, FROM = 300, TO = 1000;
+const TOOLS = ['pages', 'split', 'clean', 'skew', 'crop', 'dim', 'resize', 'wm', 'protect'], STEP = +process.env.STEP || 8, FROM = 300, TO = 1000;
 // what does not fit in the tool on show, and how the window is arranged
 const look = () => {
   const win = document.querySelector('#peWin').getBoundingClientRect(), bad = [];

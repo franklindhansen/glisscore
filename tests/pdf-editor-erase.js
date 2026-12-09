@@ -33,7 +33,7 @@ const PW = 595, PH = 842, MARK = { x: 250, y: 300, w: 36, h: 14 };          // f
     await p.mouse.up(); return q;
   };
   await openClean();
-  ok('Erase is inside Clean (8 tools in the list, Clean subtitle names erasing)', await p.evaluate(() => { const t = [...document.querySelectorAll('#peRail [data-tool]')].map(e => e.dataset.tool); return t.join() === 'pages,clean,skew,crop,dim,split,resize,wm' && !document.querySelector('#peViewErase') && document.querySelector('#peViewClean .pe-sub').textContent === 'Whiten paper, clear specks, and erase marks.'; }));
+  ok('Erase is inside Clean (9 tools in the list, Clean subtitle names erasing)', await p.evaluate(() => { const t = [...document.querySelectorAll('#peRail [data-tool]')].map(e => e.dataset.tool); return t.join() === 'pages,split,clean,skew,crop,dim,resize,wm,protect' && !document.querySelector('#peViewErase') && document.querySelector('#peViewClean .pe-sub').textContent === 'Whiten paper, clear specks, and erase marks.'; }));
   // large view toolbar visibility across tools
   await p.click('#peRail [data-tool=skew]'); await wait(500);
   await p.evaluate(() => peOneOpen(PE.d.order[0])); await wait(700);
