@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+
+Dragging placed page turns no longer snaps backward when unplaced turns wait at the end, secondary batch files show their own page numbers and reset cleanly, and reopened Music only watermarks show right away.
+
 ## 1.3.3
 
 Placed page turns now stay in place when audio is shortened with unplaced turns at the end, and batch editing handles secondary and restricted files more reliably.
