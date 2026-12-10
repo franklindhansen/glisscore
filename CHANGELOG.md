@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+Placed page turns now stay in place when audio is shortened with unplaced turns at the end, and batch editing handles secondary and restricted files more reliably.
+
 ## 1.3.2
 
 Add the PDF Batch Editor, Protect, and Music only watermarks, and keep system barlines intact when adjusting a system box.
