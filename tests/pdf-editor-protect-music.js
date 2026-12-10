@@ -174,6 +174,89 @@ async function makeCoverAndMusicPdf() {
   }, encB64);
   ok('PDF.js enforces open password and Acrobat permissions accurately', pdfjsCheck.blocked && pdfjsCheck.canPrint && !pdfjsCheck.canPrintHi && pdfjsCheck.canAssemble && !pdfjsCheck.canCopy && !pdfjsCheck.canModify, JSON.stringify(pdfjsCheck));
 
+  // 4. Protect Open & Edit modes + clearing password while Applied resets protect.on
+  await p.fill('#peProtPw1', '');
+  await p.waitForTimeout(150);
+  const clearedReset = await p.evaluate(() => ({ on: PE.d.protect.on, word: document.querySelector('#peProtGo').textContent, disabled: document.querySelector('#peProtGo').disabled }));
+  ok('clearing Protect password while Applied turns protection off cleanly', !clearedReset.on && clearedReset.word === 'Apply' && clearedReset.disabled, JSON.stringify(clearedReset));
+
+  const openEditCheck = await p.evaluate(async () => {
+    const lib = await getPdfjs(), F = lib.PermissionFlag;
+    const out = {};
+    for (const lock of ['open', 'edit']) {
+      const r = peSnap();
+      r.protect = { on: true, lock, pw1: 'pw123', pw2: '', printing: 'none', changes: 'none', copy: false, a11y: true };
+      const bl = await buildPdfBlob(r);
+      const bin = new Uint8Array(await bl.arrayBuffer());
+      let blocked = false;
+      try { await lib.getDocument({ data: bin.slice() }).promise; } catch (e) { blocked = e && e.name === 'PasswordException'; }
+      const d = await lib.getDocument({ data: bin.slice(), password: lock === 'open' ? 'pw123' : undefined }).promise;
+      const perms = await d.getPermissions();
+      d.destroy();
+      out[lock] = { blocked, canPrint: perms.includes(F.PRINT), canModify: perms.includes(F.MODIFY_CONTENTS), canA11y: perms.includes(F.COPY_FOR_ACCESSIBILITY) };
+    }
+    return out;
+  });
+  ok('Protect Open and Edit modes export with expected open prompt and permissions', openEditCheck.open.blocked && !openEditCheck.open.canPrint && !openEditCheck.edit.blocked && !openEditCheck.edit.canPrint && !openEditCheck.edit.canModify && openEditCheck.edit.canA11y, JSON.stringify(openEditCheck));
+
+  // 5. Restricted PDF unlocked with owner password exports as vector (no rasterization)
+  const restrBytes = await (async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const pg = doc.addPage([595, 842]);
+    pg.drawText('VECTOR RESTRICTED', { x: 80, y: 700, size: 22, font, color: rgb(0, 0, 0) });
+    await doc.encrypt({ ownerPassword: 'owner', permissions: { printing: 'lowResolution', modifying: false, copying: false, annotating: false, fillingForms: false, contentAccessibility: true, documentAssembly: false } });
+    return Buffer.from(await doc.save());
+  })();
+  await p.evaluate(() => closePdfEditor(false));
+  const loadRestrP = p.setInputFiles('#pdfIn', { name: 'restr-vec.pdf', mimeType: 'application/pdf', buffer: restrBytes });
+  await p.waitForSelector('#pwDlg:not([hidden])');
+  await p.fill('#pwIn', 'owner');
+  await p.click('#pwOk');
+  await loadRestrP;
+  await p.waitForFunction(() => S.pdf && !S.pdf.restricted && S.pdf.files[0].ownerPass === 'owner');
+  const vecOut = await p.evaluate(async () => {
+    openPdfEditor();
+    const bl = await buildPdfBlob(PE.d);
+    const lib = await getPdfjs();
+    const d = await lib.getDocument({ data: new Uint8Array(await bl.arrayBuffer()) }).promise;
+    const pg = await d.getPage(1), ops = await pg.getOperatorList(), tc = await pg.getTextContent();
+    d.destroy();
+    return { hasImage: ops.fnArray.includes(lib.OPS.paintImageXObject), text: tc.items.map(x => x.str).join('') };
+  });
+  ok('restricted PDF unlocked with owner password exports as vector', !vecOut.hasImage && vecOut.text === 'VECTOR RESTRICTED', JSON.stringify(vecOut));
+
+  // 6. Music only on split spread halves with zero re-render
+  const spreadBytes = await (async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const pg = doc.addPage([1190, 842]);
+    pg.drawText('COVER HALF', { x: 80, y: 500, size: 26, font, color: rgb(0, 0, 0) });
+    for (let s = 0; s < 2; s++) {
+      const base = 650 - s * 220;
+      for (let l = 0; l < 5; l++) pg.drawLine({ start: { x: 620, y: base - l * 7 }, end: { x: 1120, y: base - l * 7 }, thickness: 0.9, color: rgb(0, 0, 0) });
+      pg.drawLine({ start: { x: 620, y: base }, end: { x: 620, y: base - 28 }, thickness: 1.4, color: rgb(0, 0, 0) });
+      pg.drawLine({ start: { x: 1120, y: base }, end: { x: 1120, y: base - 28 }, thickness: 1.4, color: rgb(0, 0, 0) });
+    }
+    return Buffer.from(await doc.save());
+  })();
+  await p.evaluate(() => closePdfEditor(false));
+  await p.setInputFiles('#pdfIn', { name: 'spread-half.pdf', mimeType: 'application/pdf', buffer: spreadBytes });
+  await p.waitForFunction(() => S.pdf && S.pdf.n === 1 && S.thumbs[0]);
+  const splitMusicSt = await p.evaluate(async () => {
+    openPdfEditor();
+    const sl0 = PE.d.slots[0];
+    PE.d.slots = [Object.assign({}, sl0, { half: 'L', crop: [0, 0, 0.5, 1] }), Object.assign({}, sl0, { half: 'R', crop: [0.5, 0, 1, 1] })];
+    PE.d.order = [0, 1];
+    PE.d.wm.on = true; PE.d.wm.musicOnly = true; PE.d.wm.text = 'SPLITWM';
+    await peWmEnsureMusic();
+    let renders = 0; const orig = window.renderPdfPage; window.renderPdfPage = (...a) => { renders++; return orig(...a); };
+    await peWmEnsureMusic();
+    window.renderPdfPage = orig;
+    return { L: slotHasMusic(PE.d.slots[0]), R: slotHasMusic(PE.d.slots[1]), wmL: !!wmForSlot(PE.d.wm, PE.d.slots[0]), wmR: !!wmForSlot(PE.d.wm, PE.d.slots[1]), zeroRerender: renders === 0 };
+  });
+  ok('Music only distinguishes split spread halves with zero re-render on repeat', splitMusicSt.L === false && splitMusicSt.R === true && !splitMusicSt.wmL && splitMusicSt.wmR && splitMusicSt.zeroRerender, JSON.stringify(splitMusicSt));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();
 })();

@@ -341,7 +341,7 @@ function sysDetectCore(ink, w, h, deg, reg, diag, labels, bend) {
     });
   }
   out.forEach((o, k) => { const pd = sys[k].pad / w; o.left = Math.max(0, o.left - pd); o.right = Math.min(1, o.right + pd); });          // the left and right edges sit out from the ink as the top and bottom do
-  const stv = []; groups.forEach((g, k) => g.forEach(q => stv.push({ k, top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, e0: q.e0 / w, e1: (q.e1 + 1) / w })));          // the staves of the systems kept, in the same frame as the systems (k: which system)
+  const stv = []; groups.forEach((g, k) => { const pd = sys[k].pad; g.forEach(q => stv.push({ k, top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, e0: Math.max(0, (q.e0 - pd) / w), e1: Math.min(1, (q.e1 + 1 + pd) / w) })); });          // the staves of the systems kept, in the same frame as the systems (k: which system), with the same edge padding
   const res = { systems: out, staves: staves.length, d: sys.reduce((t, q) => t + q.d, 0) / sys.length, stv };
   if (diag) res.diag = { staves: staves.map(q => ({ top: q.top / h, bot: q.bot / h, x0: q.x0 / w, x1: q.x1 / w, d: q.d })), pairs, systems: reachD };
   return res;
@@ -761,7 +761,7 @@ function sysRestore(m) {
 /* One page measured again as a calculation: nothing is replaced, the page's record and its Selections are left as they are. Resolves with the finder's answer, or null when it was stopped. */
 async function sysMeasureAgain(idx) {
   sysFresh(); const tok = SYS.token, draw = () => sysPicScan(idx, true), sc = await draw();
-  return await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, again: async () => (await draw()).rgba, token: tok }, 0);
+  return await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab: !!S.set.systemLabels, again: async () => (await draw()).rgba, token: tok }, 0);
 }
 /* a page's staves with their reach (the finder's own measure, kept on the page's record): a page found by the finder has them already; a page restored from saved work measures them once */
 async function sysStaves(idx) {

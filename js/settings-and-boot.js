@@ -400,7 +400,7 @@ function boot() {
   window.addEventListener('dragenter', e => {
     if (!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'))) return;
     e.preventDefault();
-    if (!$('#pdfDlg').hidden) { peDragDepth++; $('#pdfDlg .dlg').classList.add('pe-dropping'); return; }
+    if (!$('#pdfDlg').hidden) { if ((typeof PE !== 'undefined' && (PE.busy || PE.exporting)) || !$('#pwDlg').hidden) return; peDragDepth++; $('#pdfDlg .dlg').classList.add('pe-dropping'); return; }
     dragDepth++; document.body.classList.add('dragging');
   });
   window.addEventListener('dragover', e => { e.preventDefault(); });

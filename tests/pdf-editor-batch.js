@@ -248,6 +248,139 @@ async function makePdfBytes(pages, opts = {}) {
   });
   ok('multi-file restricted PDF shows Skip, plain Restricted pill without lock icon, and blocks export', cancelLabel === 'Skip' && restSt.pillText === 'Restricted' && !restSt.pillHasSvg && restSt.exportDisabled && restSt.exportTip === 'Restricted PDF. Unlock or remove to export.', JSON.stringify({ cancelLabel, restSt }));
 
+  // 9. Batch Fix pointer drag, Cmd multi-select drag to both ends + 1 Undo step, and Batch keyboard shortcuts
+  await p.setInputFiles('#pdfIn', [
+    { name: '1. Allegro.pdf', mimeType: 'application/pdf', buffer: f1 },
+    { name: '2. Adagio.pdf', mimeType: 'application/pdf', buffer: f2 },
+    { name: '10. Finale.pdf', mimeType: 'application/pdf', buffer: f10 }
+  ]);
+  await p.waitForFunction(() => !document.querySelector('#pdfDlg').hidden && PE.batch && PE.files.length === 3);
+  await p.waitForTimeout(300);
+
+  // Pointer drag on Batch Fix handle: drag 'crop' up past 'skew'
+  const uFix0 = await p.evaluate(() => PE.undo.length);
+  const gCrop = await p.locator('#peFixList .pe-grip[data-grip="crop"]').boundingBox();
+  const gSkew = await p.locator('#peFixList .pe-grip[data-grip="skew"]').boundingBox();
+  await p.mouse.move(gCrop.x + gCrop.width / 2, gCrop.y + gCrop.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(gSkew.x + gSkew.width / 2, gSkew.y + 2, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForTimeout(250);
+  const fixPtr = await p.evaluate(u0 => ({ ord: PE.d.fixOrder.join(','), du: PE.undo.length - u0 }), uFix0);
+  ok('Batch Fix pointer drag reorders tools in 1 Undo step', fixPtr.ord === 'split,clean,crop,skew' && fixPtr.du === 1, JSON.stringify(fixPtr));
+  await p.evaluate(() => peUndo());
+  await p.waitForTimeout(150);
+
+  // Cmd/Meta multi-select non-adjacent stacks (1. Allegro and 10. Finale) and drag to start, then end, 1 Undo step each
+  const stCards = p.locator('#peGrid .page-card.pe-stack');
+  await stCards.nth(0).click();
+  await stCards.nth(2).click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+  const cmdSel = await p.evaluate(() => PE.batchSel.size);
+  const b0 = await stCards.nth(0).boundingBox();
+  const b1 = await stCards.nth(1).boundingBox();
+  const uCmd0 = await p.evaluate(() => PE.undo.length);
+  // Drag group before 2. Adagio (or rather, drop at end after 2. Adagio — actually 10. Finale + 1. Allegro -> drop before 2. Adagio = [1. Allegro, 10. Finale, 2. Adagio], wait: drop after 2. Adagio = [2. Adagio, 1. Allegro, 10. Finale])
+  await p.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(b1.x + b1.width * 0.9, b1.y + b1.height / 2, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForTimeout(350);
+  const afterEndDrop = await p.evaluate(u0 => ({ names: PE.d.fileOrder.map(id => peFileById(id).name), du: PE.undo.length - u0 }), uCmd0);
+  // Now drag group back to the start (before 2. Adagio)
+  const stCards2 = p.locator('#peGrid .page-card.pe-stack');
+  const bEnd = await stCards2.nth(1).boundingBox();
+  const bFirst = await stCards2.nth(0).boundingBox();
+  await p.mouse.move(bEnd.x + bEnd.width / 2, bEnd.y + bEnd.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(bFirst.x + 6, bFirst.y + bFirst.height / 2, { steps: 8 });
+  await p.mouse.up();
+  await p.waitForTimeout(350);
+  const afterStartDrop = await p.evaluate(u0 => ({ names: PE.d.fileOrder.map(id => peFileById(id).name), du: PE.undo.length - u0 }), uCmd0);
+  await p.evaluate(() => { peUndo(); peUndo(); });
+  await p.waitForTimeout(200);
+  const afterCmdUndo = await p.evaluate(() => PE.d.fileOrder.map(id => peFileById(id).name));
+  ok('Cmd multi-select drag drops at end and start with 1 Undo step each', cmdSel === 2 && afterEndDrop.names.join('|') === '2. Adagio|1. Allegro|10. Finale' && afterEndDrop.du === 1 && afterStartDrop.names.join('|') === '1. Allegro|10. Finale|2. Adagio' && afterStartDrop.du === 2 && afterCmdUndo.join('|') === '1. Allegro|2. Adagio|10. Finale', JSON.stringify({ cmdSel, afterEndDrop, afterStartDrop, afterCmdUndo }));
+
+  // Batch keyboard shortcuts: Alt+ArrowRight, Delete, Enter
+  await stCards.nth(0).focus();
+  await p.keyboard.press('Alt+ArrowRight');
+  await p.waitForTimeout(250);
+  const kbOrd = await p.evaluate(() => PE.d.fileOrder.map(id => peFileById(id).name));
+  await p.keyboard.press('Delete');
+  await p.waitForTimeout(250);
+  const kbDel = await p.evaluate(() => PE.d.fileOrder.map(id => peFileById(id).name));
+  await p.evaluate(() => { peUndo(); peUndo(); });
+  await p.waitForTimeout(200);
+  ok('Batch keyboard Alt+ArrowRight reorders and Delete removes focused stack', kbOrd.join('|') === '2. Adagio|1. Allegro|10. Finale' && kbDel.join('|') === '2. Adagio|10. Finale', JSON.stringify({ kbOrd, kbDel }));
+
+  // 10. Main Undo/Redo after Batch file move and after in-dialog drop + second drop while busy
+  await p.evaluate(async () => {
+    PE.d.fileOrder = [PE.d.fileOrder[2], PE.d.fileOrder[0], PE.d.fileOrder[1]];
+    peBatchSyncOrder();
+    await peApply();
+  });
+  await p.waitForTimeout(200);
+  const mainUndo = await p.evaluate(async () => {
+    const readPages = async () => {
+      const out = [];
+      for (const idx of S.pdf.keep) { const sl = S.pdf.slots[idx]; const tc = await (await S.pdf.doc.getPage(sl.src + 1)).getTextContent(); out.push(tc.items.map(x => x.str).join('')); }
+      return out;
+    };
+    const moved = await readPages();
+    undo();
+    const undone = await readPages();
+    redo();
+    const redone = await readPages();
+    return { moved, undone, redone };
+  });
+  ok('Main Undo and Redo restore S.pdf.files and page mapping after Batch move', mainUndo.moved[0] === 'Part 10 p.1' && mainUndo.undone[0] === 'Part 1 p.1' && mainUndo.redone[0] === 'Part 10 p.1', JSON.stringify(mainUndo));
+
+  // Locked PDF dropped into open editor (Skip, then unlock) + busy drop guard
+  const fLocked = await makePdfBytes(1, { label: 'Locked', encrypt: { userPassword: 'open', ownerPassword: 'own' } });
+  await p.evaluate(() => openPdfEditor({ batch: true }));
+  await p.waitForTimeout(250);
+  const dropSkipP = p.evaluate(async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    await peHandleDrop([new File([bin], 'locked.pdf', { type: 'application/pdf' })]);
+  }, fLocked.toString('base64'));
+  await p.waitForSelector('#pwDlg:not([hidden])');
+  // Second drop while busy must be ignored
+  const busyIgnored = await p.evaluate(async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const n0 = PE.files.length;
+    await peHandleDrop([new File([bin], 'second.pdf', { type: 'application/pdf' })]);
+    return PE.files.length === n0;
+  }, f1.toString('base64'));
+  await p.click('#pwCancel');
+  await dropSkipP;
+  await p.waitForTimeout(200);
+  const afterLockSkip = await p.evaluate(() => PE.files.length);
+  const dropUnlockP = p.evaluate(async b64 => {
+    const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    await peHandleDrop([new File([bin], 'locked.pdf', { type: 'application/pdf' })]);
+  }, fLocked.toString('base64'));
+  await p.waitForSelector('#pwDlg:not([hidden])');
+  await p.fill('#pwIn', 'open');
+  await p.click('#pwOk');
+  await dropUnlockP;
+  await p.waitForTimeout(250);
+  const afterLockUnlock = await p.evaluate(() => PE.files.length);
+  ok('Locked PDF drop skips on Cancel, unlocks on password, and ignores second drop while loading', busyIgnored && afterLockSkip === 3 && afterLockUnlock === 4, JSON.stringify({ busyIgnored, afterLockSkip, afterLockUnlock }));
+
+  // 11. Lazy thumbnail past THUMB_EAGER_CAP (80) renders via slotThumb()
+  const f90 = await makePdfBytes(90, { label: 'Long' });
+  await p.evaluate(() => closePdfEditor(false));
+  await p.setInputFiles('#pdfIn', { name: 'long90.pdf', mimeType: 'application/pdf', buffer: f90 });
+  await p.waitForFunction(() => S.pdf && S.pdf.n === 90 && S.thumbs[79]);
+  const lazySt = await p.evaluate(async () => {
+    S.thumbs[85] = null;
+    const before = !!S.thumbs[85];
+    slotThumb(85);
+    await new Promise(r => setTimeout(r, 600));
+    return { before, after: !!S.thumbs[85] };
+  });
+  ok('slotThumb triggers lazy rendering for pages past THUMB_EAGER_CAP (80)', !lazySt.before && lazySt.after, JSON.stringify(lazySt));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();
 })();

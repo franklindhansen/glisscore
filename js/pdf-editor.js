@@ -84,11 +84,18 @@ function openPdfEditor(opts) {
   if (!S.pdf.files || !S.pdf.files.length) {
     S.pdf.files = [{ id: PDF_FILE_ID++, file: S.pdf.file, name: S.pdf.name, doc: S.pdf.doc, n: S.pdf.n, offset: 0, pw: S.pdf.pw, ph: S.pdf.ph, aspect0: S.pdf.aspect0, locked: !!S.pdf.locked, restricted: !!S.pdf.restricted, enc: !!S.pdf.enc, pass: '', ownerPass: '', wmMeta: null, wmOcgId: null, ocgPromise: null, lastModified: (S.pdf.file && S.pdf.file.lastModified) || 0 }];
   }
+  if (!S.pdf.pool) S.pdf.pool = new Set(S.pdf.files.map(f => f.doc).filter(Boolean));
+  PE.addedDocs = new Set();
   PE.files = S.pdf.files.map(f => Object.assign({}, f, { done: false }));
   PE.activeFileId = (opts && opts.fileId) || PE.files[0].id;
-  PE.addBase = { pdfObj: S.pdf, files: S.pdf.files.slice(), fileOrder: S.pdf.files.map(f => f.id), file: S.pdf.file, doc: S.pdf.doc, n: S.pdf.n, thumbs: S.thumbs.slice(), gen: S.pdf.gen || 0 };
+  PE.addBase = { pdfObj: S.pdf, files: S.pdf.files.map(f => Object.assign({}, f)), fileOrder: S.pdf.files.map(f => f.id), file: S.pdf.file, doc: S.pdf.doc, n: S.pdf.n, thumbs: S.thumbs.slice(), gen: S.pdf.gen || 0 };
   PE.d = recipeOf();
-  PE.d.fileOrder = PE.files.map(f => f.id);
+  {
+    const seenF = [], seenSet = new Set();
+    PE.d.order.forEach(id => { const fid = peSlotFileId(PE.d.slots[id]); if (fid != null && !seenSet.has(fid)) { seenSet.add(fid); seenF.push(fid); } });
+    PE.files.forEach(f => { if (!seenSet.has(f.id)) { seenSet.add(f.id); seenF.push(f.id); } });
+    PE.d.fileOrder = seenF;
+  }
   PE.d.fixOrder = (S.pdf.fixOrder || PE_FIX_DEFAULT).slice();
   PE.d.batchOut = 'separate'; PE.d.batchName = ' - Edited'; PE.d.batchSort = 'name-asc';
   PE.d.protect = peCopyProt(S.pdf.protect);
@@ -332,6 +339,7 @@ function peTool(name) {
   if (redraw) peRender(false); else peState();
   peBodySlide(snap, dir);
   if (name === 'split') peSpreadScan();
+  if (name === 'wm' && PE.d.wm.on && PE.d.wm.musicOnly) peWmEnsureMusic();
 }
 /* the window follows the tool: its head and the pages below slide together, like the Audio Editor's tool windows */
 function peChrome() {
@@ -549,6 +557,7 @@ async function peAdd(kind, file) {
     else { let other; try { other = await PDFDocument.load(new Uint8Array(await file.arrayBuffer())); } catch (e) { peToast(peAddWhy(e, 'That'), 'long'); return; } const pgs = await base.copyPages(other, other.getPageIndices()); pgs.forEach(p => base.addPage(p)); added = pgs.length; }
     peProg('#peAddGo', 50); const bytes = await base.save(); peProg('#peAddGo', 75); const nf = new File([bytes], af.file.name, { type: 'application/pdf' }), lib = await getPdfjs(), doc = await lib.getDocument({ data: bytes.slice() }).promise;
     if (!PE.d || PE.d !== d) { try { doc.destroy(); } catch (e) {} return; }
+    PE.addedDocs && PE.addedDocs.add(doc);
     const oldEnd = af.offset + af.n;
     const newEntry = Object.assign({}, af, { file: nf, doc, n: n0 + added });
     const fIdx = PE.files.indexOf(af);
@@ -570,7 +579,7 @@ async function peAdd(kind, file) {
 }
 /* In-dialog drop & Add PDFs: append natural-sorted PDFs to PE.files, preserving all existing edits, and enter Batch mode */
 async function peHandleDrop(files) {
-  if (!PE.d) return;
+  if (!PE.d || PE.busy || PE.exporting) return;
   const list = Array.from(files || []).filter(f => classify(f) === 'pdf');
   if (!list.length) { peToast(tx('app.badfile'), 'long'); return; }
   if (list.length > 1 && typeof AUD_COLL !== 'undefined') list.sort((a, b) => AUD_COLL.compare(a.name || '', b.name || ''));
@@ -581,6 +590,7 @@ async function peHandleDrop(files) {
       const entry = await openOnePdfFile(list[i], true, null);
       if (!PE.d) { added.forEach(x => { try { x.doc.destroy(); } catch (e) {} }); return; }
       if (!entry || entry.skipped) { if (entry && entry.skipped) skipped++; continue; }
+      PE.addedDocs && PE.addedDocs.add(entry.doc);
       added.push(entry);
       peProg('#peAddGo', Math.round((i + 1) / list.length * 100));
     }
@@ -615,17 +625,19 @@ async function peHandleDrop(files) {
 /* leaving the editor without Done puts the original files back cleanly without destroying untouched sibling PDFDocumentProxy instances */
 function peAddSettle(keep) {
   const b = PE.addBase; if (!b) return; PE.addBase = null;
-  const origDocs = new Set((b.files || []).map(f => f.doc));
+  const pool = (b.pdfObj && b.pdfObj.pool) || new Set();
   const curDocs = new Set((PE.files || []).map(f => f.doc));
   if (keep) {
-    // Destroy only old docs that were replaced or removed
-    origDocs.forEach(d => { if (!curDocs.has(d)) { try { d.destroy(); } catch (e) {} } });
+    curDocs.forEach(d => pool.add(d));
+    if (PE.addedDocs) PE.addedDocs.forEach(d => { if (!curDocs.has(d) && !pool.has(d)) { try { d.destroy(); } catch (e) {} } });
+    PE.addedDocs = null;
     return;
   }
-  // Cancel: destroy only newly created docs (keep untouched originals alive)
-  curDocs.forEach(d => { if (!origDocs.has(d)) { try { d.destroy(); } catch (e) {} } });
+  // Cancel: destroy only newly created docs (keep untouched originals and committed pool docs alive)
+  if (PE.addedDocs) PE.addedDocs.forEach(d => { if (!pool.has(d)) { try { d.destroy(); } catch (e) {} } });
+  PE.addedDocs = null;
   if (b.pdfObj && b.pdfObj !== S.pdf) return;
-  S.pdf.files = b.files ? b.files.slice() : S.pdf.files;
+  S.pdf.files = b.files ? b.files.map(f => Object.assign({}, f)) : S.pdf.files;
   if (S.pdf.files && S.pdf.files.length) syncPdfPrimary(S.pdf, S.pdf.files[0]);
   else { S.pdf.file = b.file; S.pdf.doc = b.doc; S.pdf.n = b.n; }
   S.pdf.gen = (b.gen || 0) + 1; S.thumbs = b.thumbs; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
@@ -1120,9 +1132,26 @@ async function peApply() {
   if (d.wm.on && d.wm.musicOnly) await peWmEnsureMusic();
   if (PE.d !== d) return;
   if (d.wm.on && !d.order.some(id => !d.slots[id].x && !d.slots[id].nw)) peWmSet(false);          // a watermark on no pages is no watermark
-  // Sync S.pdf.files order with d.fileOrder and keep Protect/fixOrder in session memory
+  peBatchSyncOrder();
   const nextFiles = (d.fileOrder || []).map(fid => peFileById(fid)).filter(Boolean);
-  const filesChanged = S.pdf.files && (nextFiles.length !== S.pdf.files.length || nextFiles.some((f, i) => f.id !== S.pdf.files[i].id));
+  const origFiles = PE.addBase && PE.addBase.files ? PE.addBase.files : (S.pdf.files || []);
+  const filesChanged = nextFiles.length !== origFiles.length || nextFiles.some((f, i) => f.id !== origFiles[i].id || f.doc !== origFiles[i].doc);
+  const changed = filesChanged || recipeSig(d) !== recipeSig(recipeOf());
+  if (!S.pdf || !changed) {
+    S.pdf.fixOrder = (d.fixOrder || PE_FIX_DEFAULT).slice();
+    S.pdf.protect = peCopyProt(d.protect);
+    closePdfEditor(true);
+    if (S.pdf) setChips();
+    return;
+  }
+  const was = Transport.playing, at = Transport.now();          // if the video was playing, it carries on from the same moment
+  Transport.pause();
+  // Snapshot pre-editor S.pdf.files (before any in-session peHandleDrop/peAdd mutation) so Main Undo restores them cleanly
+  if (S.pdf.files.length !== origFiles.length || S.pdf.files.some((f, i) => f.id !== origFiles[i].id || f.doc !== origFiles[i].doc)) {
+    S.pdf.files = origFiles.map(f => Object.assign({}, f));
+    syncPdfPrimary(S.pdf, S.pdf.files[0]);
+  }
+  pushHistory(); const base = S.history.length;                  // one step in the main Undo: the pages, files, and turns as they were
   if (nextFiles.length) {
     /* a file moved or removed shifts every later file's page numbers: each slot, and the page pictures kept for them, follow their file to its new place */
     const newOff = new Map(); let off = 0; nextFiles.forEach(f => { newOff.set(f.id, off); off += f.n; });
@@ -1134,18 +1163,12 @@ async function peApply() {
       S.thumbs = nt; S.pdf.gen = (S.pdf.gen || 0) + 1; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
     }
     PE.files = nextFiles;
-    S.pdf.files = nextFiles.slice();
-    syncPdfPrimary(S.pdf, nextFiles[0]);
+    S.pdf.files = nextFiles.map(f => Object.assign({}, f));
+    syncPdfPrimary(S.pdf, S.pdf.files[0]);
   }
   S.pdf.fixOrder = (d.fixOrder || PE_FIX_DEFAULT).slice();
   S.pdf.protect = peCopyProt(d.protect);
-  peBatchSyncOrder();
-  const changed = filesChanged || recipeSig(d) !== recipeSig(recipeOf());
   closePdfEditor(true);
-  if (!S.pdf || !changed) { if (S.pdf) setChips(); return; }
-  const was = Transport.playing, at = Transport.now();          // if the video was playing, it carries on from the same moment
-  Transport.pause();
-  pushHistory(); const base = S.history.length;                  // one step in the main Undo: the pages, and the turns as they were
   SYS.noted = false; setRecipe(d); S.time = was ? clamp(at, S.vStart, vEnd()) : S.vStart; rebuildSpreads(false);
   if (S.history.length > base) S.history.length = base;
   setChips(); updateTimeUI(true); TL.staticDirty = true; stageDirty = true;
@@ -1540,8 +1563,8 @@ const peWarn = txt => peToast(txt, 'long');
 const peTicksHistory = () => PE.mode === 'pages' || (PE.mode === 'wm' && PE.d.wm.on);          // the only places a tick is a History step
 /* sets each page in `want` (id -> on) in the current tool; false when it was refused, true when something changed */
 function peSetMany(want) {
-  const d = PE.d, ids = [...want.keys()].filter(id => peCan(id) && peOn(id) !== want.get(id)); if (!ids.length) return null;
-  if (PE.mode === 'pages' && !d.order.some(id => ids.includes(id) ? want.get(id) : !d.slots[id].x)) { peWarn(tx('pe.keep1')); return false; }
+  const d = PE.d, act = peActiveOrder(), ids = [...want.keys()].filter(id => peCan(id) && peOn(id) !== want.get(id)); if (!ids.length) return null;
+  if (PE.mode === 'pages' && !act.some(id => ids.includes(id) ? want.get(id) : !d.slots[id].x)) { peWarn(tx('pe.keep1')); return false; }
   if (peTicksHistory()) pePush();
   if (PE.mode === 'pages') ids.forEach(id => { d.slots[id].x = !want.get(id); });
   else if (PE.mode === 'wm') { if (d.wm.on) ids.forEach(id => { d.slots[id].nw = !want.get(id); const c = $('#peGrid').querySelector('.page-card[data-id="' + id + '"]'); if (c) peDrawCard(c, d.slots[id]); }); else { const z = PE.wmSel = PE.wmSel || new Set(d.order.filter(i => !d.slots[i].x)); ids.forEach(id => { if (want.get(id)) z.add(id); else z.delete(id); }); } }
@@ -1550,8 +1573,8 @@ function peSetMany(want) {
   peState(); return true;
 }
 function peRangeClick(id) {          // Shift-click: every page from the one clicked before to this one takes the state that click gave
-  const a = PE.anchor, d = PE.d, i = d.order.indexOf(a.id), j = d.order.indexOf(id); if (i < 0 || j < 0) return false;
-  const want = new Map(); d.order.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => want.set(x, a.on));
+  const a = PE.anchor, act = peActiveOrder(), i = act.indexOf(a.id), j = act.indexOf(id); if (i < 0 || j < 0) return false;
+  const want = new Map(); act.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(x => want.set(x, a.on));
   const r = peSetMany(want); PE.anchor = { id, on: a.on, mode: PE.mode }; if (r) { const c = $('#peGrid').querySelector('.page-card[data-id="' + id + '"]'); pePop(c); } return true;
 }
 function peRanges(nums) {          // [1,2,3,4,9,10] -> "1-4, 9-10"
@@ -1559,7 +1582,7 @@ function peRanges(nums) {          // [1,2,3,4,9,10] -> "1-4, 9-10"
   for (let i = 0; i < a.length;) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? a[i] + '-' + a[j] : '' + a[i]); i = j + 1; }
   return out.join(', ');
 }
-const pePagesText = () => PE.d ? peRanges(PE.d.order.filter(id => peCan(id) && !(PE.mode !== 'pages' && PE.d.slots[id].x) && peOn(id)).map(id => PE.d.slots[id].src + 1)) : '';
+const pePagesText = () => PE.d ? peRanges(peActiveOrder().filter(id => peCan(id) && !(PE.mode !== 'pages' && PE.d.slots[id].x) && peOn(id)).map(id => PE.d.slots[id].src + 1)) : '';
 function peParsePages(txt) {          // "1-3, 7" (spaces and an en dash allowed) -> a Set of page numbers, or null when it cannot be read
   const t = txt.replace(/[‐-―−]/g, '-').replace(/\s+/g, ''); if (!t) return null; const set = new Set();
   for (const part of t.split(',')) { const m = /^(\d+)(?:-(\d+))?$/.exec(part); if (!m) return null; const a = +m[1], b = m[2] == null ? a : +m[2]; if (a < 1 || b < a || b - a > 100000) return null; for (let n = a; n <= b; n++) set.add(n); }
@@ -1569,8 +1592,9 @@ function peTypePages() {
   const f = $('#pePages'), d = PE.d, back = () => { f.value = pePagesText(); };
   if (!d || PE.busy) { back(); return; }
   const set = peParsePages(f.value); if (!set) { back(); peWarn('Type pages like 1-4, 9.'); return; }
-  const last = Math.max(...d.slots.map(sl => sl.src + 1)); if ([...set].some(n => n > last)) { back(); peWarn('The last page is ' + last + '.'); return; }
-  const want = new Map(); d.order.forEach(id => want.set(id, set.has(d.slots[id].src + 1)));
+  const act = peActiveOrder(), srcs = act.map(id => d.slots[id].src + 1), first = Math.min(...srcs), last = Math.max(...srcs);
+  if ([...set].some(n => n < first || n > last)) { back(); peWarn(first > 1 ? 'Type pages ' + first + '-' + last + '.' : 'The last page is ' + last + '.'); return; }
+  const want = new Map(); act.forEach(id => want.set(id, set.has(d.slots[id].src + 1)));
   const r = peSetMany(want); if (r === false) back(); else { f.value = pePagesText(); PE.anchor = null; }
 }
 function peAct(act, id) {
@@ -1651,9 +1675,11 @@ function peStackClick(fid, e, act) {
   }
 }
 function peMoveBy(id, dir) {
-  const d = PE.d, i = d.order.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= d.order.length) return;
+  const d = PE.d, act = peActiveOrder(), ai = act.indexOf(id), aj = ai + dir;
+  if (ai < 0 || aj < 0 || aj >= act.length) return;
+  const i = d.order.indexOf(id), j = d.order.indexOf(act[aj]);
   pePush(); d.order.splice(i, 1); d.order.splice(j, 0, id); PE.focusId = id; peRender(true);
-  $('#peLive').textContent = 'Moved to place ' + (j + 1) + ' of ' + d.order.length;
+  $('#peLive').textContent = 'Moved to place ' + (aj + 1) + ' of ' + act.length;
 }
 /* ---- drag to reorder ----
    Only the page you hold moves, and only a thin line shows where it will land. The other pages stay perfectly still while you drag
@@ -1909,6 +1935,7 @@ function writeWatermarkMeta(out, wm, L) {
 }
 async function applyPdfProtect(out, prot) {
   if (!prot || !prot.on || typeof out.encrypt !== 'function') return;
+  if (prot.lock === 'both' ? (!prot.pw1 || !prot.pw2 || prot.pw1 === prot.pw2) : !prot.pw1) return;
   const chg = prot.changes || 'none';
   const perms = {
     printing: prot.printing === 'none' ? false : (prot.printing || 'highResolution'),
@@ -2356,11 +2383,14 @@ function peBind() {
     if (PE.d.wm.musicOnly) await peWmEnsureMusic();
     peWmTouch();
   });
+  const peProtValid = pr => pr && (pr.lock === 'both' ? (!!pr.pw1 && !!pr.pw2 && pr.pw1 !== pr.pw2) : !!pr.pw1);
   document.querySelectorAll('input[name=peProtLock]').forEach(r => r.addEventListener('change', e => {
-    if (!PE.d) return; PE.d.protect.lock = e.target.value; peProtRefresh(); peActs();
+    if (!PE.d) return; PE.d.protect.lock = e.target.value;
+    if (PE.d.protect.on && !peProtValid(PE.d.protect)) { PE.d.protect.on = false; peState(); } else { peProtRefresh(); peActs(); }
   }));
   ['peProtPw1', 'peProtPw2'].forEach(id => $('#' + id).addEventListener('input', e => {
-    if (!PE.d) return; PE.d.protect[id === 'peProtPw1' ? 'pw1' : 'pw2'] = e.target.value; peProtRefresh(); peActs();
+    if (!PE.d) return; PE.d.protect[id === 'peProtPw1' ? 'pw1' : 'pw2'] = e.target.value;
+    if (PE.d.protect.on && !peProtValid(PE.d.protect)) { PE.d.protect.on = false; peState(); } else { peProtRefresh(); peActs(); }
   }));
   document.querySelectorAll('#peViewProtect .pw-eye').forEach(b => b.addEventListener('click', () => {
     const inp = $('#' + b.dataset.eye); if (!inp) return;
@@ -2438,6 +2468,23 @@ function peKey(e) {
   if (PE.one != null && !(e.target.closest && e.target.closest('input, select, textarea')) && !e.ctrlKey && !e.metaKey && ['+', '=', '-', '_', '0'].includes(e.key)) { e.preventDefault(); if (e.key === '0') peZoomReset(true); else peZoomAt(PE.zm.z * (e.key === '-' || e.key === '_' ? 1 / 1.6 : 1.6), null, null, true); return; }
   if (PE.one != null && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target.closest && e.target.closest('input, select, [role=slider]'))) { e.preventDefault(); peOneStep(e.key === 'ArrowLeft' ? -1 : 1); return; }
   const card = e.target.closest && e.target.closest('.page-card'); if (!card) return;
+  if (PE.batch) {
+    const fid = +card.dataset.fid, cards = Array.from($('#peGrid').children), i = cards.indexOf(card);
+    if (e.altKey && PE.mode === 'pages' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const ord = PE.d.fileOrder, fi = ord.indexOf(fid), fj = fi + (e.key === 'ArrowLeft' ? -1 : 1);
+      if (fi >= 0 && fj >= 0 && fj < ord.length) {
+        pePush(); ord.splice(fi, 1); ord.splice(fj, 0, fid); PE.d.batchSort = 'manual'; peBatchSyncOrder();
+        PE.focusId = fid; peRender(true);
+        $('#peLive').textContent = 'Moved to place ' + (fj + 1) + ' of ' + ord.length;
+      }
+    } else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); cards[i - 1].focus(); }
+    else if (e.key === 'ArrowRight' && i < cards.length - 1) { e.preventDefault(); cards[i + 1].focus(); }
+    else if (e.key === 'Enter' && PE.mode === 'pages') { e.preventDefault(); peSetBatch(false, fid); }
+    else if (e.key === ' ' || (e.key === 'Enter' && peTickMode())) { e.preventDefault(); peStackClick(fid, e, null); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && PE.mode === 'pages') { e.preventDefault(); peRemoveFile(fid); }
+    return;
+  }
   if (PE.mode !== 'pages' && e.key !== ' ' && e.key !== 'Enter' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   if (PE.mode !== 'pages' && e.altKey) return;
   const id = +card.dataset.id, cards = Array.from($('#peGrid').children), i = cards.indexOf(card);

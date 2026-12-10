@@ -71,9 +71,12 @@ function tiltPage(doc) {          // two systems, the whole page turned 1.5 degr
     ok('a double tap allows a finger-sized gap, a double-click does not', await p.evaluate(() => dblNear(100, 20, 0, 'touch') && !dblNear(100, 20, 0, 'mouse') && dblNear(100, 4, 0, 'mouse') && !dblNear(500, 0, 0, 'touch')));
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await p.waitForTimeout(300); await p.click('#bUndo'); await p.waitForTimeout(600); ok('touch: undo takes the touch mark away', JSON.stringify(await sys()) === JSON.stringify(before), JSON.stringify(await sys())); }
   if (process.env.SHOTS) { await p.mouse.move(...(await at(0.37))); await p.waitForTimeout(200); await p.locator('#stageWrap').screenshot({ path: process.env.SHOTS + '/marks.png' }); await p.keyboard.press('Escape'); }
-  // resize by the bottom edge
+  // resize by the bottom edge (left and right edges keep their outer padding so the right-most barline is never cropped)
+  const beforeSides = await p.evaluate(() => { const s = SYS.byPage.get(0).systems[0]; return { left: s.left, right: s.right }; });
   const t = await sys(); await drag(await at(t[0][1]), await at(t[0][1] + 0.03));
+  const afterSides = await p.evaluate(() => { const s = SYS.byPage.get(0).systems[0]; return { left: s.left, right: s.right }; });
   s = await sys(); ok('a bottom edge drag resizes', s.length === 3 && s[0][1] > t[0][1] + 0.02 && Math.abs(s[0][0] - t[0][0]) < 0.003, JSON.stringify([t[0], s[0]]));
+  ok('adjusting a vertical edge keeps the padded left and right edges intact', Math.abs(afterSides.left - beforeSides.left) < 1e-6 && Math.abs(afterSides.right - beforeSides.right) < 1e-6, JSON.stringify([beforeSides, afterSides]));
   // move by dragging inside
   const m0 = (await sys())[2], mid = (m0[0] + m0[1]) / 2; await drag(await at(mid), await at(mid - 0.03));
   s = await sys(); ok('dragging inside moves the system', Math.abs(s[2][0] - (m0[0] - 0.03)) < 0.006 && Math.abs((s[2][1] - s[2][0]) - (m0[1] - m0[0])) < 0.003, JSON.stringify([m0, s[2]]));

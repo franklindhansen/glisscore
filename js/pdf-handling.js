@@ -241,7 +241,12 @@ document.addEventListener('keydown', e => { if (e.repeat) return; if (e.target.m
 document.addEventListener('pointerup', () => { if (HB.open) setTimeout(hsClose, 0); });
 document.addEventListener('change', () => { if (HB.open) setTimeout(hsClose, 0); });
 const audSnap = () => { const o = { fx: fxClone(S.set.fx), bp: Object.assign({}, S.set.bp) }; AE_SET.forEach(k => { o[k] = S.set[k]; }); return o; };
-const snap = () => ({ lay: S.set.pageLayout, set: outSet(), turns: S.turns.slice(), edited: S.turnsEdited, ph: S.ph.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, pdf: S.pdf ? recipeOf() : null, aud: audSnap(), parts: S.set.parts.map(q => Object.assign({}, q)), key: S.set.audioKey, sys: S.pdf ? sysSnap() : null, sp: S.pdf && sysOn() ? sysStops(S.spreads) : null });
+const PDF_SNAP_FILES = new WeakMap();
+const snap = () => {
+  const out = { lay: S.set.pageLayout, set: outSet(), turns: S.turns.slice(), edited: S.turnsEdited, ph: S.ph.slice(), vStart: S.vStart, vEndSet: S.vEndSet, creditsEnd: S.creditsEnd, pdf: S.pdf ? recipeOf() : null, pdfFileSig: S.pdf && S.pdf.files ? S.pdf.files.map(f => [f.id, f.n, f.offset]) : null, aud: audSnap(), parts: S.set.parts.map(q => Object.assign({}, q)), key: S.set.audioKey, sys: S.pdf ? sysSnap() : null, sp: S.pdf && sysOn() ? sysStops(S.spreads) : null };
+  if (S.pdf && S.pdf.files) PDF_SNAP_FILES.set(out, S.pdf.files.map(f => Object.assign({}, f)));
+  return out;
+};
 function applySnap(h) { HB.quiet = true; try { applySnapIn(h); } finally { HB.quiet = false; hsClose(); } }
 function applySnapIn(h) {
   let struct = false, moved = null;          // moved: where the step put the playhead, when it did
@@ -251,7 +256,25 @@ function applySnapIn(h) {
   if (h.key !== undefined && h.parts && S.audio && S.audio.srcs && h.parts.every(q => S.audio.srcs.some(x => x.k === q.k))) S.set.audioKey = h.key;          // and which files the Audio Editor's changes belong to (a part added or taken out changed it)
   if (h.parts && S.audio && S.audio.srcs && !partsSame(h.parts, S.set.parts)) { S.set.parts = h.parts.map(q => Object.assign({}, q)); saveSettings(); audioSwap(h.parts); if (moved != null && SWAP_RESUME != null) SWAP_RESUME = moved; }          // the parts come back at once (the saved list too), and the audio is built again from them
   SYS.hold = null;          // the turns come from this step; a page that is found again because of it holds them afresh
-  if (h.pdf && S.pdf && recipeSig(h.pdf) !== recipeSig(recipeOf())) { if (h.sp && sysOn()) S.spreads = h.sp; setRecipe(h.pdf); S.spreads = buildSpreads(); setChips(); }       // the pages come back too
+  const prevFiles = S.pdf && S.pdf.files ? S.pdf.files : null, snapFiles = PDF_SNAP_FILES.get(h);
+  const filesChanged = !!(snapFiles && prevFiles && (snapFiles.length !== prevFiles.length || snapFiles.some((f, i) => f.id !== prevFiles[i].id || f.n !== prevFiles[i].n || f.offset !== prevFiles[i].offset || f.doc !== prevFiles[i].doc)));
+  if (filesChanged) {
+    const newOff = new Map(); let off = 0; snapFiles.forEach(f => { newOff.set(f.id, off); off += f.n; });
+    const byId = new Map(snapFiles.map(f => [f.id, f]));
+    const nt = new Array(off).fill(null);
+    (S.thumbs || []).forEach((t, i) => {
+      if (!t) return;
+      const hit = pdfFileOf(i, prevFiles), nf = hit && byId.get(hit.file.id);
+      if (hit && nf && hit.local < nf.n && hit.file.doc === nf.doc) nt[newOff.get(hit.file.id) + hit.local] = t;
+    });
+    S.thumbs = nt;
+    S.pdf.files = snapFiles.map(f => Object.assign({}, f));
+    syncPdfPrimary(S.pdf, S.pdf.files[0]);
+    S.pdf.gen = (S.pdf.gen || 0) + 1;
+    VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+  }
+  if (h.pdf && S.pdf && (filesChanged || recipeSig(h.pdf) !== recipeSig(recipeOf()))) { if (h.sp && sysOn()) S.spreads = h.sp; setRecipe(h.pdf); S.spreads = buildSpreads(); setChips(); }       // the pages come back too
+  if (filesChanged && S.thumbs && S.thumbs.slice(0, THUMB_EAGER_CAP).some(t => !t)) makeThumbs(loadToken);
   if (struct && !layChanged && S.pdf) { S.spreads = buildSpreads(); S.time = moved = S.vStart; }
   const sysCh = !!h.sys && !!S.pdf && sysRestore(h.sys); if (sysCh && !layChanged && !struct && sysOn()) S.spreads = buildSpreads();          // the hand marks come back too
   if (sysOn() && SYS.hold) sysHoldApply();          // pages found again after an undo: their turns come back with them
@@ -889,7 +912,7 @@ function slotBase(sl, aspect) {
 /* a page picture for the timeline and the editor, turned if the page is rotated */
 function slotThumb(key) {
   const idx = sysPage(key), sl = S.pdf && S.pdf.slots[idx]; if (!sl) return null;
-  const t = slotBase(sl, S.pdf.aspect); if (!t) return null;
+  const t = slotBase(sl, S.pdf.aspect); if (!t) { ensureThumb(sl.src); return null; }
   if (!sl.rot) return t;
   if (sl._rt && sl._rt.rot === sl.rot && sl._rt.base === t) return sl._rt.cv;
   const cv = document.createElement('canvas'); cv.width = t.width; cv.height = t.height; const x = cv.getContext('2d');
@@ -1164,9 +1187,10 @@ async function loadPdf(fileOrFiles) {
     Transport.pause();
     const prior = S.pdf && S.turnsEdited && S.turns.length ? { turns: S.turns.slice(), edited: true, ph: S.ph.slice() } : (S.savedTurns || null);          // your own turns come along to the next score; they wait in savedTurns until a score with 2 or more spreads can use them
     closePdfEditor();
-    const oldDoc = S.pdf && S.pdf.doc;
+    const oldDoc = S.pdf && S.pdf.doc, oldPool = S.pdf && S.pdf.pool;
     const total = recomputePdfOffsets(loaded), first = loaded[0];
-    S.pdf = { files: loaded, doc: makeVirtualDoc(loaded), file: first.file, locked: first.locked, restricted: first.restricted, enc: first.enc, n: total, name: first.name, aspect: first.aspect0, aspect0: first.aspect0, pw: first.pw, ph: first.ph, size: null, gen: ++PDF_GEN * 1000 };
+    S.pdf = { files: loaded, pool: new Set(loaded.map(f => f.doc)), doc: makeVirtualDoc(loaded), file: first.file, locked: first.locked, restricted: first.restricted, enc: first.enc, n: total, name: first.name, aspect: first.aspect0, aspect0: first.aspect0, pw: first.pw, ph: first.ph, size: null, gen: ++PDF_GEN * 1000 };
+    if (oldPool) { oldPool.forEach(d => { try { d.destroy(); } catch (e) {} }); oldPool.clear(); }
     if (oldDoc) { try { oldDoc.destroy(); } catch (e) {} }
     pdfCachesReset();
     const baseR = identityRecipe(total);

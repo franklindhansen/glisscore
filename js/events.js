@@ -31,6 +31,7 @@ function removePdf() {
   Transport.pause();
   if (S.turnsEdited && S.turns.length) S.savedTurns = { turns: S.turns.slice(), edited: true, ph: S.ph.slice() };          // turns you never moved do not replace ones saved earlier
   S.manualDur = Math.max(S.manualDur || 0, vEnd());
+  if (S.pdf.pool) { S.pdf.pool.forEach(d => { try { d.destroy(); } catch (e) {} }); S.pdf.pool.clear(); }
   try { S.pdf.doc.destroy(); } catch (e) {}
   loadToken++;                                                   // stops thumbnail generation
   Transport.setRate(1);
