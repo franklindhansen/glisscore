@@ -414,7 +414,7 @@ function peSplitNote() {          // what Split found is said once, as a toast o
 }
 /* a greyed main button says why on its tool's status line; the line goes when the button is enabled (a message the tool set itself is left alone) */
 /* a reason goes on the status line only when the user can fix it and nothing else on screen says it; these belong on the greyed button's tooltip, whichever call sends them */
-const PE_WHY_TIP = new Set(['pe.why.page', 'pe.why.choose', 'pe.why.draw', 'pe.why.cleaned', 'pe.why.cropped', 'pe.why.spread', 'pe.why.level', 'pe.why.resize', 'pe.why.password']);
+const PE_WHY_TIP = new Set(['pe.why.page', 'pe.why.choose', 'pe.why.draw', 'pe.why.cleaned', 'pe.why.cropped', 'pe.why.spread', 'pe.why.level', 'pe.why.resize', 'pe.why.password', 'pe.why.locked', 'pe.why.restricted', 'pe.why.restricted.batch']);
 function peTip(sel, key) {          // a greyed button's tooltip: set from a reason, cleared when the reason goes
   const b = typeof sel === 'string' ? $(sel) : sel; if (!b) return;
   if (key) { b.title = tx(key); b.dataset.tipWhy = '1'; } else if (b.dataset.tipWhy) { b.title = ''; delete b.dataset.tipWhy; }
@@ -455,8 +455,8 @@ function peActs() {
   }
   else if (PE.mode === 'crop') { const hand = !PE.batch && peHandMode(), ids = peCropIds(), u = new Map(), mm = hand ? peManualPlan() : null, qs = hand || PE.batch ? [] : ids.map(id => peCropBox(id, u)), done = hand ? mm.size > 0 && [...mm].every(([id, b]) => String(peRound(b)) === String(d.slots[id].crop || '')) : ids.length && (PE.batch ? ids.every(id => d.slots[id].crop && !d.slots[id].half) : qs.every((q, i) => q && (!q.box || String(peRound(q.box)) === String(d.slots[ids[i]].crop || '')))); if (!PE.batch) peCropNote(qs); const none = hand ? !mm.size : !ids.length; peApplyBtn('#peCropAuto', none || PE.cropShown, done && !none); $('#peCropPad').disabled = busy || !!PE.cropShown; peWhy('#peCropStatus', none ? (hand ? 'pe.why.draw' : 'pe.why.page') : '', ''); }
   else if (PE.mode === 'pages') {
-    if (PE.batch) { set('#peAddGo', false); $('#peAddGo').title = ''; $('#peAddGo').textContent = 'Add PDFs'; }
-    else { const why = pdfWhy(); set('#peAddGo', !!why); $('#peAddGo').title = why; $('#peAddAt').disabled = busy || !!why; const k = (document.querySelector('input[name=peAddKind]:checked') || {}).value || 'blank'; $('#peAddGo').textContent = k === 'pdf' ? 'Choose PDF…' : 'Insert'; }
+    if (PE.batch) { set('#peAddGo', false); peTip('#peAddGo', ''); $('#peAddGo').textContent = 'Add PDFs'; }
+    else { const whyKey = pdfWhyKey(); set('#peAddGo', !!whyKey); peTip('#peAddGo', whyKey); $('#peAddAt').disabled = busy || !!whyKey; const k = (document.querySelector('input[name=peAddKind]:checked') || {}).value || 'blank'; $('#peAddGo').textContent = k === 'pdf' ? 'Choose PDF…' : 'Insert'; }
   }
 }
 function peProtRefresh() {
@@ -528,9 +528,13 @@ function peRailSel(animate) {
 }
 /* ---- Add pages: the new pages are joined onto the end of a copy of the PDF kept in memory, and placed where you ask ---- */
 /* why Add pages and Export are unavailable for this PDF, or '' when they are available */
-const pdfWhy = () => S.pdf.locked ? tx('pe.why.locked') : S.pdf.restricted ? tx('pe.why.restricted') : '';
+const pdfWhyKey = () => {
+  const f = (typeof PE !== 'undefined' && PE.d && !PE.batch && PE.files && PE.files.length > 1 && peFileById(PE.activeFileId)) || S.pdf;
+  return f && f.locked ? 'pe.why.locked' : f && f.restricted ? 'pe.why.restricted' : '';
+};
+const pdfWhy = () => { const k = pdfWhyKey(); return k ? tx(k) : ''; };
 function peAddFill() {
-  const sel = $('#peAddAt'), d = PE.d, keep = d.order.filter(id => !d.slots[id].x), prev = sel.value;
+  const sel = $('#peAddAt'), d = PE.d, keep = peActiveOrder().filter(id => !d.slots[id].x), prev = sel.value;
   sel.innerHTML = '<option value="start">Start</option>' + keep.slice(0, -1).map((id, i) => '<option value="' + id + '">After p. ' + (i + 1) + '</option>').join('') + '<option value="end">End</option>';
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : 'end';
 }
@@ -567,7 +571,7 @@ async function peAdd(kind, file) {
     d.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; });
     PE.undo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
     PE.redo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
-    S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, newEntry); S.pdf.gen = (S.pdf.gen || 0) + 1;
+    S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, PE.files[0]); S.pdf.gen = (S.pdf.gen || 0) + 1;
     VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear(); PE.asp = null;
     S.thumbs.splice(oldEnd, 0, ...new Array(added).fill(null)); makeThumbs(loadToken);
     pePush();
@@ -588,7 +592,7 @@ async function peHandleDrop(files) {
     const added = []; let skipped = 0;
     for (let i = 0; i < list.length; i++) {
       const entry = await openOnePdfFile(list[i], true, null);
-      if (!PE.d) { added.forEach(x => { try { x.doc.destroy(); } catch (e) {} }); return; }
+      if (!PE.d) { if (entry && entry.doc) { try { entry.doc.destroy(); } catch (e) {} } added.forEach(x => { try { x.doc.destroy(); } catch (e) {} }); return; }
       if (!entry || entry.skipped) { if (entry && entry.skipped) skipped++; continue; }
       PE.addedDocs && PE.addedDocs.add(entry.doc);
       added.push(entry);
@@ -1474,7 +1478,7 @@ function peState() {
     { const deg = $('#peWmDeg'), host = deg.closest('.cu'); cuOpen(host, preset === 'custom'); if (document.activeElement !== deg) deg.value = PE.wmDeg == null ? '' : PE.wmDeg; const sg = host.closest('.seg'), pill = sg.querySelector('.seg-pill'); sg._place && sg._place(!!(pill && pill.style.opacity === '1' && pill.style.width)); }
     $('#peWmOpacity').value = w.opacity; $('#peWmOpacityVal').textContent = w.opacity + '%'; paintRange($('#peWmOpacity'));
     const hasRestricted = (d.fileOrder || []).some(fid => { const f = peFileById(fid); return f && f.restricted; });
-    const eb = $('#peExport'); eb.disabled = !!PE.exporting || hasRestricted; eb.title = hasRestricted ? tx('pe.why.restricted.batch') : '';
+    const eb = $('#peExport'); eb.disabled = !!PE.exporting || hasRestricted; peTip(eb, hasRestricted ? 'pe.why.restricted.batch' : '');
     $('#peUndo').disabled = !PE.undo.length; $('#peRedo').disabled = !PE.redo.length; $('#peReset').disabled = peIsIdentity() && !PE.hand.size; PE_HIST.refresh();
     return;
   }
@@ -1525,7 +1529,7 @@ function peState() {
   document.querySelectorAll('input[name=peWmAngle]').forEach(r => { r.checked = r.value === preset; }); document.querySelectorAll('input[name=peWmMode]').forEach(r => { r.checked = r.value === w.mode; });
   { const deg = $('#peWmDeg'), host = deg.closest('.cu'); cuOpen(host, preset === 'custom'); if (document.activeElement !== deg) deg.value = PE.wmDeg == null ? '' : PE.wmDeg; const sg = host.closest('.seg'), pill = sg.querySelector('.seg-pill'); sg._place && sg._place(!!(pill && pill.style.opacity === '1' && pill.style.width)); }          // glide, so a click on Custom slides the pill as any choice does; the first placing as the tool opens does not
   $('#peWmOpacity').value = w.opacity; $('#peWmOpacityVal').textContent = w.opacity + '%'; paintRange($('#peWmOpacity'));
-  { const eb = $('#peExport'), why = pdfWhy(); eb.disabled = !!PE.exporting || !!why; eb.title = why; }
+  { const eb = $('#peExport'), whyKey = pdfWhyKey(); eb.disabled = !!PE.exporting || !!whyKey; peTip(eb, whyKey); }
   $('#peUndo').disabled = !PE.undo.length; $('#peRedo').disabled = !PE.redo.length; $('#peReset').disabled = peIsIdentity() && !PE.hand.size; PE_HIST.refresh();
   if (m === 'crop') peCropRefresh();
 }

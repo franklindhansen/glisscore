@@ -242,7 +242,7 @@ async function makeCoverAndMusicPdf() {
   })();
   await p.evaluate(() => closePdfEditor(false));
   await p.setInputFiles('#pdfIn', { name: 'spread-half.pdf', mimeType: 'application/pdf', buffer: spreadBytes });
-  await p.waitForFunction(() => S.pdf && S.pdf.n === 1 && S.thumbs[0]);
+  await p.waitForFunction(() => S.pdf && S.pdf.name === 'spread-half' && S.pdf.n === 1 && S.thumbs[0]);
   const splitMusicSt = await p.evaluate(async () => {
     openPdfEditor();
     const sl0 = PE.d.slots[0];

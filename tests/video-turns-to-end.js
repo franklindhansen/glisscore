@@ -106,5 +106,30 @@ const K = '__keyframes';
     exportWarning === '1 page turn is unplaced. Drag dashed handles into place. Export anyway uses the current positions.', exportWarning);
   await p.click('#warnNo');
 
+  // Unplaced placeholder turns at the end never shove placed turns earlier when duration shortens, nor clamp tapTurn early
+  const phKeep = await p.evaluate(K => {
+    const k = window[K];
+    k.S.manualDur = 120;
+    k.S.vEndSet = null;
+    k.S.spreads = Array.from({ length: 41 }, (_, i) => [i, -1]);
+    const placed = Array.from({ length: 10 }, (_, i) => 3 + i * 2);
+    k.S.turns = placed.concat(Array.from({ length: 30 }, (_, i) => 90 + i));
+    k.S.ph = Array.from({ length: 40 }, (_, i) => i >= 10);
+    k.S.turnsEdited = true;
+    k.normalizeTurns();
+    k.S.vEndSet = 30;
+    k.normalizeTurns();
+    const afterShort = k.S.turns.slice(0, 10);
+    const origNow = k.Transport.now;
+    k.S.time = 25; k.Transport.now = () => 25;
+    k.tapTurn();
+    k.Transport.now = origNow;
+    const tapped10 = k.S.turns[10], ph10 = k.S.ph[10];
+    return { placed, afterShort, tapped10, ph10, mono: k.S.turns.every((t, i, a) => i === 0 || t >= a[i - 1] - 1e-9) };
+  }, K);
+  ok('shortening duration with trailing unplaced turns keeps placed turns intact and tapTurn unclamped',
+    phKeep.afterShort.every((t, i) => near(t, phKeep.placed[i])) && near(phKeep.tapped10, 25) && phKeep.ph10 === false && phKeep.mono,
+    JSON.stringify(phKeep));
+
   ok('No script errors', errs.length === 0, errs.join(' | ')); await b.close();
 })();

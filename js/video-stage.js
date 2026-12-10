@@ -131,10 +131,12 @@ function tapTurn() {
   if (i >= S.turns.length) { toast(tx('vid.lastturn')); return; }
   const D = turnGap(), off = refOffset(), dur = vEnd();
   const lo = i === 0 ? turnMin() : S.turns[i - 1] + D;
-  const hi = dur - D + off - (S.turns.length - 1 - i) * D;
+  let placedAfter = 0; for (let k = i + 1; k < S.turns.length; k++) if (!S.ph[k]) placedAfter++;
+  const hi = dur - D + off - placedAfter * D;
   pushHistory();
   S.turns[i] = clamp(t, lo, Math.max(lo, hi)); S.ph[i] = false;
-  for (let k = i + 1; k < S.turns.length; k++) if (S.turns[k] < S.turns[k - 1] + D) S.turns[k] = S.turns[k - 1] + D;
+  let prev = S.turns[i];
+  for (let k = i + 1; k < S.turns.length; k++) if (!S.ph[k]) { if (S.turns[k] < prev + D) S.turns[k] = prev + D; prev = S.turns[k]; }
   S.turnsEdited = true;
   normalizeTurns();
   onTurnsChanged();

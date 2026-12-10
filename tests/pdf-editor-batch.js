@@ -243,10 +243,17 @@ async function makePdfBytes(pages, opts = {}) {
       pillText: pill ? pill.textContent : '',
       pillHasSvg: pill ? !!pill.querySelector('svg') : true,
       exportDisabled: document.querySelector('#peExport').disabled,
-      exportTip: document.querySelector('#peExport').title
+      exportTip: document.querySelector('#peExport').title,
+      exportTipWhy: document.querySelector('#peExport').dataset.tipWhy
     };
   });
-  ok('multi-file restricted PDF shows Skip, plain Restricted pill without lock icon, and blocks export', cancelLabel === 'Skip' && restSt.pillText === 'Restricted' && !restSt.pillHasSvg && restSt.exportDisabled && restSt.exportTip === 'Restricted PDF. Unlock or remove to export.', JSON.stringify({ cancelLabel, restSt }));
+  ok('multi-file restricted PDF shows Skip, plain Restricted pill without lock icon, and blocks export via peTip', cancelLabel === 'Skip' && restSt.pillText === 'Restricted' && !restSt.pillHasSvg && restSt.exportDisabled && restSt.exportTip === 'Restricted PDF. Unlock or remove to export.' && restSt.exportTipWhy === '1', JSON.stringify({ cancelLabel, restSt }));
+  const singleRestSt = await p.evaluate(() => {
+    const rf = PE.files.find(f => f.restricted);
+    peSetBatch(false, rf.id);
+    return { expDis: $('#peExport').disabled, expWhy: $('#peExport').dataset.tipWhy, addDis: $('#peAddGo').disabled, addWhy: $('#peAddGo').dataset.tipWhy };
+  });
+  ok('single-file view of a restricted batch file disables Export and Add pages via peTip', singleRestSt.expDis && singleRestSt.expWhy === '1' && singleRestSt.addDis && singleRestSt.addWhy === '1', JSON.stringify(singleRestSt));
 
   // 9. Batch Fix pointer drag, Cmd multi-select drag to both ends + 1 Undo step, and Batch keyboard shortcuts
   await p.setInputFiles('#pdfIn', [
@@ -380,6 +387,20 @@ async function makePdfBytes(pages, opts = {}) {
     return { before, after: !!S.thumbs[85] };
   });
   ok('slotThumb triggers lazy rendering for pages past THUMB_EAGER_CAP (80)', !lazySt.before && lazySt.after, JSON.stringify(lazySt));
+
+  // 12. Inserting a blank page into a non-first file in a batch keeps S.pdf primary metadata on PE.files[0]
+  await p.setInputFiles('#pdfIn', [
+    { name: 'alpha.pdf', mimeType: 'application/pdf', buffer: f1 },
+    { name: 'beta.pdf', mimeType: 'application/pdf', buffer: f2 }
+  ]);
+  await p.waitForFunction(() => !document.querySelector('#pdfDlg').hidden && PE.batch && PE.files.length === 2);
+  await p.evaluate(async () => {
+    const second = PE.files[1];
+    peSetBatch(false, second.id);
+    await peAdd('blank');
+  });
+  const primName = await p.evaluate(() => S.pdf.name);
+  ok('peAdd on a secondary batch file preserves PE.files[0] as primary metadata', primName === 'alpha', primName);
 
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();

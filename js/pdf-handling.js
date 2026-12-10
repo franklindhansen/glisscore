@@ -183,7 +183,7 @@ function turnsToEnd() {
   pushHistory(); const was = S.turns.map((_, i) => shownTurn(i));
   const top = hasC ? S.turns[n - 1] - D : vEnd() - D + refOffset();
   idx.forEach((g, k) => { S.turns[g] = top - (idx.length - 1 - k) * D; S.ph[g] = true; });
-  S.turnsEdited = true; TL.sel = [];
+  S.turnsEdited = true; TL.sel = []; normalizeTurns();
   onTurnsChanged(); glideFrom(was);
   const moved = idx.length === 1 ? tx('vid.toend.one') : tx('vid.toend', { n: idx.length });
   toast(moved + ' ' + tx('place.dashed'));
@@ -197,19 +197,42 @@ function fixPh() { while (S.ph.length < S.turns.length) S.ph.push(false); S.ph.l
 function normalizeTurns() {
   fixPh();
   const n = S.turns.length; if (!n) return;
-  const D = turnGap(), off = refOffset(), first = turnMin(), dur = vEnd();
-  for (let i = 0; i < n; i++) {
-    const lo = i === 0 ? first : S.turns[i - 1] + D;
-    if (S.turns[i] < lo) S.turns[i] = lo;
-  }
-  const hiMax = dur - D + off;
-  for (let i = n - 1; i >= 0; i--) {
-    const hi = i === n - 1 ? hiMax : S.turns[i + 1] - D;
-    if (S.turns[i] > hi) S.turns[i] = hi;
-  }
-  for (let i = 0; i < n; i++) {
-    const lo = i === 0 ? first : S.turns[i - 1] + D;
-    if (S.turns[i] < lo) S.turns[i] = lo;
+  const D = turnGap(), off = refOffset(), first = turnMin(), dur = vEnd(), hiMax = dur - D + off;
+  const clampRun = (list, loEdge, hiEdge) => {
+    for (let m = 0; m < list.length; m++) {
+      const idx = list[m], lo = m === 0 ? loEdge : S.turns[list[m - 1]] + D;
+      if (S.turns[idx] < lo) S.turns[idx] = lo;
+    }
+    for (let m = list.length - 1; m >= 0; m--) {
+      const idx = list[m], hi = m === list.length - 1 ? hiEdge : S.turns[list[m + 1]] - D;
+      if (S.turns[idx] > hi) S.turns[idx] = hi;
+    }
+    for (let m = 0; m < list.length; m++) {
+      const idx = list[m], lo = m === 0 ? loEdge : S.turns[list[m - 1]] + D;
+      if (S.turns[idx] < lo) S.turns[idx] = lo;
+    }
+  };
+  const placed = [];
+  for (let i = 0; i < n; i++) if (!S.ph[i]) placed.push(i);
+  if (placed.length === n) { clampRun(placed, first, hiMax); return; }
+  if (placed.length) clampRun(placed, first, hiMax);
+  // Keep unplaced placeholder turns inside the space left between placed turns without pushing placed turns out of sync.
+  for (let i = 0; i < n;) {
+    if (!S.ph[i]) { i++; continue; }
+    let j = i; while (j < n && S.ph[j]) j++;
+    const cnt = j - i, prevT = i > 0 ? S.turns[i - 1] : null, nextT = j < n ? S.turns[j] : null;
+    const lo = prevT == null ? first : prevT + D, hi = nextT == null ? hiMax : nextT - D;
+    if (lo <= hi && hi - lo >= (cnt - 1) * D) {
+      const run = []; for (let k = i; k < j; k++) run.push(k);
+      clampRun(run, lo, hi);
+    } else {
+      const ceil = nextT == null ? Math.max(prevT == null ? first : prevT, hiMax) : nextT;
+      const a = Math.min(prevT == null ? first : prevT + D, ceil);
+      const b = nextT == null ? Math.max(a, hiMax) : Math.max(a, hi);
+      const step = cnt > 1 ? Math.min(D, 0.01, (b - a) / (cnt - 1)) : 0;
+      for (let k = 0; k < cnt; k++) S.turns[i + k] = b - (cnt - 1 - k) * step;
+    }
+    i = j;
   }
 }
 /* History for the settings: every setting that alters the video's result is part of a step. The audio ones (and the EQ and Imager) belong to the Audio Editor's steps, the page layout has its own field, and where you are in the app is never a step. */
@@ -897,6 +920,8 @@ const VT = new Map(), VTpending = new Set();
 let PDF_GEN = 0;
 function pdfCachesReset() {
   VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+  while (THUMB_QUEUE.length) { const j = THUMB_QUEUE.shift(); THUMB_PENDING.delete(j.key); j.resolve(); }
+  THUMB_PENDING.clear();
   if (typeof PE !== 'undefined') { PE.asp = null; PE.cropScans && PE.cropScans.clear(); PE.raw && PE.raw.clear(); PE.full && PE.full.clear(); PE.rawOne = null; PE.posWas && PE.posWas.clear(); }
 }
 function slotBase(sl, aspect) {
@@ -1229,21 +1254,49 @@ async function loadPdf(fileOrFiles) {
     toast(msg, 'long');
   } finally { if (token === loadToken) setBusy(''); }
 }
-let thumbGen = 0;
-const THUMB_EAGER_CAP = 80;
-const THUMB_PENDING = new Set();
-async function ensureThumb(src, token) {
-  if (!S.pdf || src < 0 || src >= S.pdf.n || S.thumbs[src] || THUMB_PENDING.has(src)) return;
-  const tok = token == null ? loadToken : token, doc = S.pdf.doc, H = 240;
-  THUMB_PENDING.add(src);
-  try {
-    const f = pdfFileOf(src), asp = f ? f.file.aspect0 : S.pdf.aspect;
-    const cv = await renderPdfPage(doc, src, Math.max(20, Math.round(H * asp)), H);
-    if (tok !== loadToken || !S.pdf || S.pdf.doc !== doc) return;
-    S.thumbs[src] = cv;
-    TL.staticDirty = true; stageDirty = true; peThumbReady(src);
-  } catch (e) { /* skip */ }
-  finally { THUMB_PENDING.delete(src); }
+let thumbGen = 0, thumbActive = 0;
+const THUMB_EAGER_CAP = 80, THUMB_MAX_CONCURRENT = 3;
+const THUMB_PENDING = new Map();
+const THUMB_QUEUE = [];
+function thumbPump() {
+  while (thumbActive < THUMB_MAX_CONCURRENT && THUMB_QUEUE.length) {
+    const job = THUMB_QUEUE.shift();
+    if (!job) continue;
+    const { src, tok, doc, key, resolve } = job;
+    if (tok !== loadToken || !S.pdf || S.pdf.doc !== doc || S.thumbs[src]) {
+      THUMB_PENDING.delete(key);
+      resolve();
+      continue;
+    }
+    thumbActive++;
+    (async () => {
+      try {
+        const f = pdfFileOf(src), asp = f ? f.file.aspect0 : S.pdf.aspect;
+        const cv = await renderPdfPage(doc, src, Math.max(20, Math.round(240 * asp)), 240);
+        if (tok === loadToken && S.pdf && S.pdf.doc === doc) {
+          S.thumbs[src] = cv;
+          TL.staticDirty = true; stageDirty = true; peThumbReady(src);
+        }
+      } catch (e) { /* skip */ }
+      finally {
+        THUMB_PENDING.delete(key);
+        thumbActive--;
+        resolve();
+        thumbPump();
+      }
+    })();
+  }
+}
+function ensureThumb(src, token) {
+  if (!S.pdf || src < 0 || src >= S.pdf.n || S.thumbs[src]) return Promise.resolve();
+  const tok = token == null ? loadToken : token, doc = S.pdf.doc, key = tok + ':' + (S.pdf.gen || 0) + ':' + src;
+  if (THUMB_PENDING.has(key)) return THUMB_PENDING.get(key);
+  const p = new Promise(resolve => {
+    THUMB_QUEUE.push({ src, tok, doc, key, resolve });
+  });
+  THUMB_PENDING.set(key, p);
+  thumbPump();
+  return p;
 }
 async function makeThumbs(token) {
   const doc = S.pdf.doc, gen = ++thumbGen, n = S.pdf.n;

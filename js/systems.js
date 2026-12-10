@@ -759,14 +759,15 @@ function sysRestore(m) {
   SYS.rev++; stageDirty = true; return true;
 }
 /* One page measured again as a calculation: nothing is replaced, the page's record and its Selections are left as they are. Resolves with the finder's answer, or null when it was stopped. */
-async function sysMeasureAgain(idx) {
+async function sysMeasureAgain(idx, lab = !!S.set.systemLabels) {
   sysFresh(); const tok = SYS.token, draw = () => sysPicScan(idx, true), sc = await draw();
-  return await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab: !!S.set.systemLabels, again: async () => (await draw()).rgba, token: tok }, 0);
+  return await SYS.run({ rgba: sc.rgba, w: sc.w, h: sc.h, k: 0.85, lab: !!lab, again: async () => (await draw()).rgba, token: tok }, 0);
 }
 /* a page's staves with their reach (the finder's own measure, kept on the page's record): a page found by the finder has them already; a page restored from saved work measures them once */
 async function sysStaves(idx) {
   sysFresh(); let r = SYS.byPage.get(idx); if (r && r.stv) return r.stv;
-  const gen = SYS.gen, geo = sysGeo(S.pdf.slots[idx]), m = await sysMeasureAgain(idx), stv = m && m.stv ? m.stv : [];
+  const gen = SYS.gen, geo = sysGeo(S.pdf.slots[idx]), lab = r && typeof r.lab === 'boolean' ? r.lab : !!S.set.systemLabels;
+  const m = await sysMeasureAgain(idx, lab), stv = m && m.stv ? m.stv : [];
   r = SYS.byPage.get(idx); if (m && r && gen === SYS.gen && r.geo === geo) r.stv = stv;
   return stv;
 }
