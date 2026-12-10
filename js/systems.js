@@ -886,7 +886,7 @@ function sysEdgeSet(idx, box, left, right) {
 async function sysResetOne(idx, box) {
   const r0 = SYS.byPage.get(idx); if (!r0 || !r0.systems.includes(box) || !S.pdf || !S.pdf.slots[idx]) return false;
   let auto = r0.auto || (SYS.hand.has(idx) ? null : r0.systems.map(q => Object.assign({}, q)));          // a page nobody marked still has what the finder found
-  if (!auto) { const m = await sysMeasureAgain(idx); if (!m) return false; auto = m.systems; }
+  if (!auto) { const lab = typeof r0.lab === 'boolean' ? r0.lab : !!S.set.systemLabels; const m = await sysMeasureAgain(idx, lab); if (!m) return false; auto = m.systems; }
   const r = SYS.byPage.get(idx); if (!r || r !== r0 || !r.systems.includes(box) || !auto || !auto.length) return false;          // the page changed while it was measured
   let best = null, bo = 0; for (const a of auto) { const o = Math.min(box.bottom, a.bottom) - Math.max(box.top, a.top); if (o > bo && o >= 0.5 * Math.min(box.bottom - box.top, a.bottom - a.top)) { bo = o; best = a; } }
   if (!best) return false;
@@ -1038,7 +1038,12 @@ function sheetPaper(key) {
 const SYS_KEEP = 3, SYS_KEEP_PX = 48e6, SYS_PAGES = new Map(), SYS_DRAWING = new Map();
 function sysPagesClear() { SYS_PAGES.forEach(e => { e.cv.width = e.cv.height = 0; }); SYS_PAGES.clear(); SYS_DRAWING.clear(); }
 async function sysPageDraw(idx, s) {
-  const sl = S.pdf.slots[idx], geo = sysLook(sl), gen = S.pdf.gen || 0, e = SYS_PAGES.get(sl.src);
+  let sl = S.pdf.slots[idx];
+  if (S.pdf.wm && S.pdf.wm.on && S.pdf.wm.musicOnly && !sl.nw && slotHasMusic(sl) === null) {
+    await detectSlotMusic(sl, idx);
+    sl = S.pdf && S.pdf.slots[idx]; if (!sl) return null;
+  }
+  const geo = sysLook(sl), gen = S.pdf.gen || 0, e = SYS_PAGES.get(sl.src);
   if (e && e.geo === geo && e.gen === gen && e.s >= s * 0.999 && e.s <= s * 1.6) { SYS_PAGES.delete(sl.src); SYS_PAGES.set(sl.src, e); return e; }          // big enough to cut from, and not wastefully big
   const dk = sl.src + '|' + Math.round(s);
   if (SYS_DRAWING.has(dk)) return SYS_DRAWING.get(dk);

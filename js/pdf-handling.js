@@ -225,6 +225,9 @@ function normalizeTurns() {
     if (lo <= hi && hi - lo >= (cnt - 1) * D) {
       const run = []; for (let k = i; k < j; k++) run.push(k);
       clampRun(run, lo, hi);
+    } else if (nextT != null && lo > hi) {
+      const left = prevT != null ? prevT : Math.min(first, nextT);
+      for (let k = 0; k < cnt; k++) S.turns[i + k] = left + (nextT - left) * (k + 1) / (cnt + 1);
     } else {
       const ceil = nextT == null ? Math.max(prevT == null ? first : prevT, hiMax) : nextT;
       const a = Math.min(prevT == null ? first : prevT + D, ceil);
@@ -775,10 +778,16 @@ async function renderPdfPage(doc, idx, w, h, rot = 0, wm = null, geo = null) {
 }
 const PageSource = {
   q: [], active: 0,
-  render(idx, w, h) {
+  async render(idx, w, h) {
+    const sl = S.pdf && S.pdf.slots[idx]; if (!sl) throw new Error('no such page');
+    const doc = S.pdf.doc, gen = S.pdf.gen || 0;
+    if (S.pdf.wm && S.pdf.wm.on && S.pdf.wm.musicOnly && !sl.nw && slotHasMusic(sl) === null) {
+      await detectSlotMusic(sl, idx);
+      if (!S.pdf || S.pdf.doc !== doc || (S.pdf.gen || 0) !== gen) throw new Error('stale pdf');
+    }
     return new Promise((res, rej) => {
-      const sl = S.pdf && S.pdf.slots[idx]; if (!sl) { rej(new Error('no such page')); return; }
-      this.q.push({ geo: slotGeo(sl), src: sl.src, rot: sl.rot || 0, wm: wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null, w, h, res, rej, doc: S.pdf.doc }); this.pump();
+      const cur = S.pdf && S.pdf.slots[idx]; if (!cur || S.pdf.doc !== doc) { rej(new Error('no such page')); return; }
+      this.q.push({ geo: slotGeo(cur), src: cur.src, rot: cur.rot || 0, wm: wmForSlot(S.pdf.wm, cur) ? Object.assign({}, S.pdf.wm) : null, w, h, res, rej, doc }); this.pump();
     });
   },
   pump() {
@@ -1245,6 +1254,23 @@ async function loadPdf(fileOrFiles) {
     S.savedTurns = adoptPriorTurns(prior) ? null : prior;
     sysRenew();
     makeThumbs(token);
+    if (S.pdf.wm && S.pdf.wm.on && S.pdf.wm.musicOnly) {
+      const gen = S.pdf.gen;
+      (async () => {
+        for (const idx of S.pdf.keep) {
+          if (!S.pdf || S.pdf.gen !== gen) return;
+          const sl = S.pdf.slots[idx];
+          if (sl && !sl.nw && slotHasMusic(sl) === null) {
+            await detectSlotMusic(sl, idx);
+            if (!S.pdf || S.pdf.gen !== gen) return;
+            previewR && previewR.clearTextures();
+            TL.staticDirty = true; stageDirty = true;
+            if (typeof selSync === 'function') selSync();
+            if (typeof peRepaint === 'function' && PE.d && !$('#pdfDlg').hidden) peRepaint();
+          }
+        }
+      })();
+    }
     if (loaded.length > 1) openPdfEditor({ batch: true });
   } catch (e) {
     if (token === loadToken && $('#pwDlg').inert) sheetHide($('#pwDlg'));

@@ -1514,33 +1514,55 @@ function trimLimitsFor(vs, ve) {
   return { startMax, endMin };
 }
 const trimLimits = () => trimLimitsFor(S.vStart, vEnd());
-/* Where the grabbed handle may go: the others give way, so only the video's ends stop it (room is kept for the turns behind it and ahead of it). */
+/* Where the grabbed handle may go: the others give way, so only the video's ends stop it (room is kept for placed turns ahead of it). */
 function clampTurn(i, t) {
   const D = turnGap(), off = refOffset(), dur = vEnd(), n = S.turns.length;
+  let placedAfter = 0;
+  for (let k = i + 1; k < n; k++) if (!S.ph[k]) placedAfter++;
   const lo = turnMin() + i * D;
-  let hi = dur - D + off - (n - 1 - i) * D;
+  let hi = dur - D + off - placedAfter * D;
   if (hi < lo) hi = lo;
   return clamp(t, lo, hi);
 }
 /* Puts the grabbed turn at t and pushes its neighbors along, at the least gap, from where they stood when the drag began (base). */
 function nudgeTurns(base, i, t) {
   const D = turnGap(), n = base.length, out = base.slice();
+  if (t === base[i]) return out;
   out[i] = t;
-  for (let j = i + 1; j < n; j++) out[j] = Math.max(base[j], out[j - 1] + D);
-  for (let j = i - 1; j >= 0; j--) out[j] = Math.min(base[j], out[j + 1] - D);
+  for (let j = i + 1; j < n; j++) {
+    const need = out[j - 1] + D;
+    if (need <= base[j]) break;
+    out[j] = need;
+  }
+  for (let j = i - 1; j >= 0; j--) {
+    const need = out[j + 1] - D;
+    if (need >= base[j]) break;
+    out[j] = need;
+  }
   return out;
 }
 /* The group moves rigidly by delta, kept inside the video; the turns outside it give way at the least gap (the ones between group members too). */
 function clampGroupDelta(base, idx, delta) {
   const D = turnGap(), off = refOffset(), n = base.length, a = idx[0], z = idx[idx.length - 1];
-  const lo = turnMin() + a * D - base[a], hi = vEnd() - D + off - (n - 1 - z) * D - base[z];
+  let placedAfter = 0;
+  for (let k = z + 1; k < n; k++) if (!S.ph[k]) placedAfter++;
+  const lo = turnMin() + a * D - base[a], hi = vEnd() - D + off - placedAfter * D - base[z];
   return clamp(delta, lo, Math.max(lo, hi));
 }
 function nudgeGroup(base, idx, delta) {
   const D = turnGap(), n = base.length, out = base.slice(), inG = new Set(idx);
+  if (!delta) return out;
   for (const g of idx) out[g] = base[g] + delta;
-  for (let j = 1; j < n; j++) if (!inG.has(j)) out[j] = Math.max(base[j], out[j - 1] + D);
-  for (let j = n - 2; j >= 0; j--) if (!inG.has(j)) out[j] = Math.min(out[j], out[j + 1] - D);
+  for (let j = idx[0] + 1; j < n; j++) {
+    if (inG.has(j)) continue;
+    const need = out[j - 1] + D;
+    if (need > base[j] && (inG.has(j - 1) || out[j - 1] !== base[j - 1])) out[j] = need;
+  }
+  for (let j = idx[idx.length - 1] - 1; j >= 0; j--) {
+    if (inG.has(j)) continue;
+    const need = out[j + 1] - D;
+    if (need < out[j] && (inG.has(j + 1) || out[j + 1] !== base[j + 1])) out[j] = need;
+  }
   return out;
 }
 const turnSel = () => (TL.selN === S.turns.length ? TL.sel : []);
@@ -1633,7 +1655,8 @@ TL.canvas.addEventListener('pointermove', e => {
     const next = d.group ? nudgeGroup(d.base, d.group, delta) : nudgeTurns(d.base, d.i, t);
     if (next.some((v, j) => v !== S.turns[j])) {
       d.moved = true; S.turns = next; S.turnsEdited = true; for (const g of d.group || [d.i]) S.ph[g] = false;
-      if (!d.live) S.time = clamp(t, S.vStart, vEnd());   // the playhead stays exactly on the marker, so you see the frame at the moment the turn starts, is halfway, or finishes (whatever the handle marks); not while the video plays
+      normalizeTurns();
+      if (!d.live) S.time = clamp(S.turns[d.i], S.vStart, vEnd());   // the playhead stays exactly on the marker, so you see the frame at the moment the turn starts, is halfway, or finishes (whatever the handle marks); not while the video plays
       TL.staticDirty = true; stageDirty = true; updateTimeUI(true);
     }
   } else if (d && d.kind === 'box') {

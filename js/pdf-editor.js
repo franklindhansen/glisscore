@@ -27,12 +27,32 @@ const peActiveOrder = () => {
 };
 const peIncluded = () => peActiveOrder().filter(id => !PE.d.slots[id].x).length;
 const peBaseN = () => PE.addBase ? PE.addBase.n : S.pdf.n;
+const peBaseSlotIds = () => {
+  if (!PE.addBase || !PE.addBase.files) return Array.from({ length: S.pdf.n }, (_, i) => i);
+  const out = [];
+  PE.addBase.files.forEach(f0 => {
+    const fc = peFileById(f0.id); if (!fc) return;
+    const lim = Math.min(f0.n, fc.n);
+    for (let i = 0; i < lim; i++) out.push(fc.offset + i);
+  });
+  return out;
+};
+const peLocalNum = sl => {
+  if (!sl) return 1;
+  if (typeof PE !== 'undefined' && PE.d && !PE.batch && PE.files && PE.files.length > 1 && PE.activeFileId != null) {
+    const af = peFileById(PE.activeFileId);
+    if (af) return sl.src - af.offset + 1;
+  }
+  return sl.src + 1;
+};
 const peIsIdentity = () => {
   const d = PE.d; if (!d) return true;
   if (d.protect && d.protect.on) return false;
   if (d.fixOrder && d.fixOrder.join() !== PE_FIX_DEFAULT.join()) return false;
   if (PE.addBase && PE.addBase.fileOrder && d.fileOrder && d.fileOrder.join() !== PE.addBase.fileOrder.join()) return false;
-  return recipeSig(d) === recipeSig(identityRecipe(peBaseN()));
+  const base = identityRecipe(S.pdf ? S.pdf.n : peBaseN());
+  base.order = peBaseSlotIds();
+  return recipeSig(d) === recipeSig(base);
 };
 function pePush() { PE.undo.push(peSnap()); if (PE.undo.length > 80) PE.undo.shift(); PE.redo = []; }
 const PE_HIST = histPanel({ btn: 'peHistBtn', pop: 'peHist', list: 'peHistList', foot: 'peHistFoot', sum: 'peHistSum', sub: 'peHistSub', no: 'peHistNo', go: 'peHistGo', first: 'Opened',
@@ -46,7 +66,7 @@ function peReset() {
   const base = identityRecipe(S.pdf.n);
   base.fileOrder = (PE.addBase && PE.addBase.fileOrder ? PE.addBase.fileOrder.filter(id => peFileById(id)) : PE.files.map(f => f.id));
   if (!base.fileOrder.length) base.fileOrder = PE.files.map(f => f.id);
-  { const own = new Set(base.fileOrder); base.order = base.order.filter(id => own.has(peSlotFileId(base.slots[id]))); }          // a file dropped in since the editor opened goes out with Reset, pages and all
+  { const own = new Set(base.fileOrder), keepIds = peBaseSlotIds(); base.order = keepIds.filter(id => own.has(peSlotFileId(base.slots[id]))); }          // a file dropped in or pages inserted since the editor opened go out with Reset
   base.fixOrder = PE_FIX_DEFAULT.slice();
   base.batchOut = 'separate'; base.batchName = ' - Edited'; base.batchSort = 'name-asc';
   base.protect = peCopyProt(null);
@@ -109,6 +129,7 @@ function openPdfEditor(opts) {
   sheetShow($('#pdfDlg')); peRender(false); peTopFit(); peRailSel(false); $('#peDone').focus({ preventScroll: true });
   if (!PE.fitBound) { PE.fitBound = true; let t = 0; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (PE.d) { peTopFit(); peRailSel(false); peState(); } }, 120); }); window.addEventListener('resize', () => { if (PE.d && PE.one != null) peOneFit(); }); }  // peState: the bar's count is worded by the window's width (short on a phone), so it is worded again on resize
   if (!wantBatch) edIntro('pe');
+  if (PE.d.wm && PE.d.wm.on && PE.d.wm.musicOnly) peWmEnsureMusic();
 }
 /* Seamless FLIP title animation between "PDF Editor" and "PDF Batch Editor" (compositor-only transform + opacity) */
 function peTitleAnim(toBatch) {
@@ -1285,7 +1306,7 @@ function peCard(id, sl) {
   el.innerHTML = '<span class="pe-thumb"><canvas width="' + w + '" height="' + ch + '"></canvas><span class="tick" aria-hidden="true">' + checkIcon + '</span><span class="pe-hid" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.6"/><path d="M6.6 6.6C3.6 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="m2 2 20 20"/></svg></span><span class="pe-lvl" aria-hidden="true">Leveled</span>'
     + '<span class="pe-tools"><button type="button" data-act="open" aria-label="Open page" title="Open page">' + peSvg.open + '</button><button type="button" data-act="rot" aria-label="Rotate page" title="Rotate (R)">' + peSvg.rot + '</button><button type="button" data-act="dup" aria-label="Repeat page" title="Repeat (D)">' + peSvg.dup + '</button>'
     + (sl.c ? '<button type="button" data-act="del" aria-label="Remove this repeat" title="Remove repeat">' + peSvg.del + '</button>' : '') + '</span></span>'
-    + '<span class="pe-foot"><span class="pe-pos"></span><span class="num">' + (sl.c ? '<i class="pe-cp" aria-hidden="true">' + peSvg.dup + '</i>' : '') + (sl.src + 1) + '</span></span>';
+    + '<span class="pe-foot"><span class="pe-pos"></span><span class="num">' + (sl.c ? '<i class="pe-cp" aria-hidden="true">' + peSvg.dup + '</i>' : '') + peLocalNum(sl) + '</span></span>';
   el._far = PE.nearN >= 24; el.classList.toggle('far', el._far); PE.nearN++;          // the first screenful is drawn at once; the rest wait until the view comes near (peFarWatch)
   peDrawCard(el, sl); if (el._far) peIh(el); if (!S.thumbs[sl.src]) peLoadOn(el); if (PE.mode === 'dim') dimMount(el.querySelector('.pe-thumb'), id); return el;          // no picture yet: the card shimmers until its thumbnail arrives
 }
@@ -1307,7 +1328,11 @@ function peZoomSet(v, now) {
 function peZoomRest() {
   PE.zooming = false; if (!$('#peGrid')) return;
   const todo = Array.from(PE.redraw); PE.redraw.clear();
-  todo.forEach(c => { const sl = c.isConnected && PE.d && PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl); });
+  todo.forEach(c => {
+    if (!c.isConnected || !PE.d) return;
+    if (c.classList.contains('pe-stack')) { const f = peFileById(+c.dataset.fid); if (f) peDrawStackCard(c, f); return; }
+    const sl = PE.d.slots[+c.dataset.id]; if (sl) peDrawCard(c, sl);
+  });
   peGridMetrics();
 }
 /* what a skipped (far) card needs to keep its true size: its picture's width from the slider, and the room around it, read again when the grid's width changes */
@@ -1494,11 +1519,11 @@ function peState() {
     if (m === 'pages' || (tm && !na)) { pool++; if (yes) on++; }
     c.classList.toggle('off', !yes); c.classList.toggle('na', na); c.classList.toggle('cropped', m === 'crop' && !!sl.crop && !sl.half); c.classList.toggle('hid', !!sl.x); c.classList.toggle('lvl', m === 'dim' ? !!dimKey(sl) : m === 'clean' ? peCleaned(sl) || !!erKey(sl) : !!(sl.skew || sl.vskew || sl.warp)); { const lv = c.querySelector('.pe-lvl'); lv.textContent = m === 'crop' ? (c.classList.contains('cropped') ? 'Cropped' : 'Shared') : m === 'dim' ? 'Dimmed' : m === 'clean' ? (peCleaned(sl) ? 'Cleaned' : 'Erased') : 'Leveled'; if (m === 'crop' && !c.classList.contains('cropped')) lv.title = 'No music on this page, so it takes the same frame as the other pages'; else lv.removeAttribute('title'); } c.setAttribute('aria-pressed', String(yes));
     if (na) c.setAttribute('aria-disabled', 'true'); else c.removeAttribute('aria-disabled');
-    const p = c.querySelector('.pe-pos'), nm = c.querySelector('.num'), same = !sl.c && !sl.x && sl.src + 1 === pos, was = PE.posWas.get(+c.dataset.id), np = sl.x ? 0 : pos;
+    const p = c.querySelector('.pe-pos'), nm = c.querySelector('.num'), ln = peLocalNum(sl), same = !sl.c && !sl.x && ln === pos, was = PE.posWas.get(+c.dataset.id), np = sl.x ? 0 : pos;
     if (!p._slide && !(roll && was && np !== was.pos)) p.textContent = np || '';          // a number that is about to slide keeps its old digit until its turn
     nm.classList.toggle('same', same); PE.posWas.set(+c.dataset.id, { pos: np, same });
     if (roll && was && at0.has(c)) rolls.push([c, p, nm, was, np, same, PE.dir.get(+c.dataset.id)]);
-    c.setAttribute('aria-label', 'Page ' + (sl.src + 1) + (sl.c ? ' (repeat)' : '') + (sl.x ? ', left out' : ', position ' + pos) + (tm && !na ? (yes ? ', selected' : ', not selected') : ''));
+    c.setAttribute('aria-label', 'Page ' + ln + (sl.c ? ' (repeat)' : '') + (sl.x ? ', left out' : ', position ' + pos) + (tm && !na ? (yes ? ', selected' : ', not selected') : ''));
   });
   const texts = [...new Set(rolls.filter(r => r[4] !== r[3].pos).map(r => String(r[4])))];
   const probes = texts.map(t => { const s = document.createElement('span'); s.className = 'pe-pos pe-measure'; s.textContent = t; grid.append(s); return s; });
@@ -1586,7 +1611,7 @@ function peRanges(nums) {          // [1,2,3,4,9,10] -> "1-4, 9-10"
   for (let i = 0; i < a.length;) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? a[i] + '-' + a[j] : '' + a[i]); i = j + 1; }
   return out.join(', ');
 }
-const pePagesText = () => PE.d ? peRanges(peActiveOrder().filter(id => peCan(id) && !(PE.mode !== 'pages' && PE.d.slots[id].x) && peOn(id)).map(id => PE.d.slots[id].src + 1)) : '';
+const pePagesText = () => PE.d ? peRanges(peActiveOrder().filter(id => peCan(id) && !(PE.mode !== 'pages' && PE.d.slots[id].x) && peOn(id)).map(id => peLocalNum(PE.d.slots[id]))) : '';
 function peParsePages(txt) {          // "1-3, 7" (spaces and an en dash allowed) -> a Set of page numbers, or null when it cannot be read
   const t = txt.replace(/[‐-―−]/g, '-').replace(/\s+/g, ''); if (!t) return null; const set = new Set();
   for (const part of t.split(',')) { const m = /^(\d+)(?:-(\d+))?$/.exec(part); if (!m) return null; const a = +m[1], b = m[2] == null ? a : +m[2]; if (a < 1 || b < a || b - a > 100000) return null; for (let n = a; n <= b; n++) set.add(n); }
@@ -1596,9 +1621,9 @@ function peTypePages() {
   const f = $('#pePages'), d = PE.d, back = () => { f.value = pePagesText(); };
   if (!d || PE.busy) { back(); return; }
   const set = peParsePages(f.value); if (!set) { back(); peWarn('Type pages like 1-4, 9.'); return; }
-  const act = peActiveOrder(), srcs = act.map(id => d.slots[id].src + 1), first = Math.min(...srcs), last = Math.max(...srcs);
+  const act = peActiveOrder(), nums = act.map(id => peLocalNum(d.slots[id])), first = Math.min(...nums), last = Math.max(...nums);
   if ([...set].some(n => n < first || n > last)) { back(); peWarn(first > 1 ? 'Type pages ' + first + '-' + last + '.' : 'The last page is ' + last + '.'); return; }
-  const want = new Map(); act.forEach(id => want.set(id, set.has(d.slots[id].src + 1)));
+  const want = new Map(); act.forEach(id => want.set(id, set.has(peLocalNum(d.slots[id]))));
   const r = peSetMany(want); if (r === false) back(); else { f.value = pePagesText(); PE.anchor = null; }
 }
 function peAct(act, id) {
@@ -2039,7 +2064,6 @@ async function pdfNativeScale(doc, idx) {
 /* Export works from a copy of the page edits as they are now: progress shows in the shared .wait-pill over .pe-body, Stop ends it, and closing the editor asks first. */
 async function peExportPdf() {
   const btn = $('#peExport'), r = PE.d && peSnap(); if (!r || !S.pdf || !S.pdf.file || PE.exporting) return;
-  if (r.wm.on && r.wm.musicOnly) await peWmEnsureMusic();
   const stop = $('#peExpStop');
   PE.exporting = true; PE.expStop = false; stop.hidden = false; btn.disabled = true;
   const ui = (text, f) => {
@@ -2049,6 +2073,10 @@ async function peExportPdf() {
   const safeName = s => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
   const safeSuffix = (s, dflt) => { const t = String(s == null ? '' : s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+$/, ''); return t.trim() ? t : dflt; };          // a suffix keeps its leading space (" - Edited")
   try {
+    if (r.wm.on && r.wm.musicOnly) {
+      await peWmEnsureMusic();
+      if (PE.expStop || !PE.d) throw new Error('export stopped');
+    }
     const fids = PE.batch ? (r.fileOrder || []) : [PE.activeFileId || (PE.files[0] && PE.files[0].id)];
     const entries = fids.map(fid => peFileById(fid)).filter(Boolean);
     if (PE.batch && r.batchOut === 'separate' && entries.length > 1) {

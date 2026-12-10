@@ -402,6 +402,22 @@ async function makePdfBytes(pages, opts = {}) {
   const primName = await p.evaluate(() => S.pdf.name);
   ok('peAdd on a secondary batch file preserves PE.files[0] as primary metadata', primName === 'alpha', primName);
 
+  // 13. Secondary file shows 1-based local page numbers, accepts local typed pages, and Reset removes peAdd pages
+  const secSt = await p.evaluate(async () => {
+    const nums = Array.from(document.querySelectorAll('#peGrid .page-card .num')).map(el => el.textContent);
+    const pagesVal = $('#pePages').value;
+    $('#pePages').value = '1';
+    peTypePages();
+    const activeAfter1 = peActiveOrder().filter(id => !PE.d.slots[id].x).length;
+    peReset();
+    const orderAfterReset = PE.d.order.length;
+    const resetDis = $('#peReset').disabled;
+    return { nums, pagesVal, activeAfter1, orderAfterReset, resetDis };
+  });
+  ok('secondary batch file uses local 1-based page numbers and Reset drops added pages',
+    secSt.nums.length === 4 && secSt.nums[0] === '1' && secSt.nums[3] === '4' && secSt.pagesVal === '1-4' && secSt.activeAfter1 === 1 && secSt.orderAfterReset === 5 && secSt.resetDis === true,
+    JSON.stringify(secSt));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();
 })();

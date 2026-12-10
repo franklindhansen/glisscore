@@ -257,6 +257,34 @@ async function makeCoverAndMusicPdf() {
   });
   ok('Music only distinguishes split spread halves with zero re-render on repeat', splitMusicSt.L === false && splitMusicSt.R === true && !splitMusicSt.wmL && splitMusicSt.wmR && splitMusicSt.zeroRerender, JSON.stringify(splitMusicSt));
 
+  // 7. Reopening a Music only PDF detects music for preview and editor, and peExportPdf honors Stop during detection
+  const roundTripMusic = await p.evaluate(async () => {
+    const bl = await buildPdfBlob(PE.d);
+    const f = new File([await bl.arrayBuffer()], 'reopen-split-music.pdf', { type: 'application/pdf' });
+    closePdfEditor(false);
+    await loadPdf(f);
+    await new Promise(r => setTimeout(r, 400));
+    openPdfEditor();
+    await new Promise(r => setTimeout(r, 300));
+    const st = {
+      wm: !!S.pdf.wm.on && !!S.pdf.wm.musicOnly,
+      m0: slotHasMusic(PE.d.slots[0]),
+      m1: slotHasMusic(PE.d.slots[1]),
+      w0: !!wmForSlot(PE.d.wm, PE.d.slots[0]),
+      w1: !!wmForSlot(PE.d.wm, PE.d.slots[1])
+    };
+    PDF_MUSIC.clear();
+    PE.d.wm.musicOnly = true; PE.d.wm.on = true;
+    const expP = peExportPdf();
+    const busyImmediately = !!PE.exporting && $('#peExport').disabled && !$('#peExpStop').hidden;
+    $('#peExpStop').click();
+    await expP;
+    return { st, busyImmediately, afterStop: PE.exporting };
+  });
+  ok('reopened Music only PDF detects music and peExportPdf locks and honors Stop during detection',
+    roundTripMusic.st.wm && roundTripMusic.st.m0 === false && roundTripMusic.st.m1 === true && !roundTripMusic.st.w0 && roundTripMusic.st.w1 && roundTripMusic.busyImmediately && !roundTripMusic.afterStop,
+    JSON.stringify(roundTripMusic));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();
 })();

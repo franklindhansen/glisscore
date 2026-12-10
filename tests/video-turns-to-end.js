@@ -131,5 +131,34 @@ const K = '__keyframes';
     phKeep.afterShort.every((t, i) => near(t, phKeep.placed[i])) && near(phKeep.tapped10, 25) && phKeep.ph10 === false && phKeep.mono,
     JSON.stringify(phKeep));
 
+  // Tight interleaved placeholders stay strictly between placed turns, and dragging a placed turn ignores trailing placeholders
+  const dragInter = await p.evaluate(K => {
+    const k = window[K];
+    k.S.manualDur = 60;
+    k.S.vEndSet = null;
+    k.S.spreads = Array.from({ length: 41 }, (_, i) => [i, -1]);
+    const D = k.turnGap();
+    k.S.turns = [5, 6, 7, 5 + D].concat(Array.from({ length: 36 }, (_, i) => 55 + i * 0.01));
+    k.S.ph = k.S.turns.map((_, i) => !(i === 0 || i === 3));
+    k.S.turnsEdited = true;
+    k.normalizeTurns();
+    const tight = [k.S.turns[0], k.S.turns[1], k.S.turns[2], k.S.turns[3]];
+
+    k.S.turns = [4, 8, 12, 16, 20].concat(Array.from({ length: 35 }, (_, i) => 58 + i * 0.01));
+    k.S.ph = k.S.turns.map((_, i) => i >= 5);
+    k.normalizeTurns();
+    const c4 = clampTurn(4, 30);
+    const n4 = nudgeTurns(k.S.turns, 4, c4);
+    const gd = clampGroupDelta(k.S.turns, [3, 4], 10);
+    const ng = nudgeGroup(k.S.turns, [3, 4], gd);
+    return { tight, D, c4, n4: n4[4], gd, ng4: ng[4] };
+  }, K);
+  ok('tight interleaved placeholders stay strictly inside adjacent placed turns',
+    dragInter.tight[1] > dragInter.tight[0] + 0.01 && dragInter.tight[1] < dragInter.tight[2] - 0.01 && dragInter.tight[2] < dragInter.tight[3] - 0.01,
+    JSON.stringify(dragInter.tight));
+  ok('dragging a placed turn or group is not clamped by trailing placeholders',
+    near(dragInter.c4, 30) && near(dragInter.n4, 30) && near(dragInter.gd, 10) && near(dragInter.ng4, 30),
+    JSON.stringify(dragInter));
+
   ok('No script errors', errs.length === 0, errs.join(' | ')); await b.close();
 })();

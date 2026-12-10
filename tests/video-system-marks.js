@@ -124,6 +124,26 @@ function tiltPage(doc) {          // two systems, the whole page turned 1.5 degr
     const ok = await sysResetOne(1, last); window.sysPicScan = sc; return { ok, scans, n: SYS.byPage.get(1).systems.length, same: SYS.byPage.get(1) === r, kept: !!r.auto };
   }, f0);
   ok('with no record of what was found, one page is measured once and kept', saved.ok === true && saved.scans === 1 && saved.same && saved.kept, JSON.stringify(saved));
+  // sysResetOne preserves saved r.lab when global systemLabels differs
+  const resetLabCheck = await p.evaluate(async () => {
+    const r = SYS.byPage.get(1);
+    const prevLab = r.lab;
+    const wantLab = !S.set.systemLabels;
+    r.lab = wantLab;
+    delete r.auto;
+    const seenLabs = [];
+    const origRun = SYS.run.bind(SYS);
+    SYS.run = (req, lane) => { seenLabs.push(req.lab); return origRun(req, lane); };
+    const box = r.systems[0];
+    const oldLeft = box.left;
+    box.left = 0.01; box.hx = true;
+    await sysResetOne(1, box);
+    SYS.run = origRun;
+    r.lab = prevLab;
+    box.left = oldLeft; delete box.hx;
+    return { seenLabs, wantLab };
+  });
+  ok('sysResetOne uses saved r.lab rather than global systemLabels', resetLabCheck.seenLabs.length === 1 && resetLabCheck.seenLabs[0] === resetLabCheck.wantLab, JSON.stringify(resetLabCheck));
   // a tilted page: a mark measures its ink in the same frame as the finder's systems (the page as it is shown), and the scan is kept between marks
   await p.evaluate(() => selJump(sysKey(2, 0))); await p.waitForTimeout(600);
   const tb = await p.evaluate(() => { const r = SYS.byPage.get(2); return { tilt: r.tilt, n: r.systems.length, s: r.systems[0] }; });
