@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+Add the PDF Batch Editor, Protect, and Music only watermarks, and keep system barlines intact when adjusting a system box.
+
 ## 1.3.1
 
 The Audio Editor now shows each audio file as its own block with clear dividers, labels above the waveform, and aligned space between movements.
