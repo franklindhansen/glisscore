@@ -129,10 +129,9 @@ function tapTurn() {
   const st = frameState(t);
   const i = st.spread;
   if (i >= S.turns.length) { toast(tx('vid.lastturn')); return; }
-  const D = turnGap(), off = refOffset(), dur = vEnd();
+  const D = turnGap();
   const lo = i === 0 ? turnMin() : S.turns[i - 1] + D;
-  let placedAfter = 0; for (let k = i + 1; k < S.turns.length; k++) if (!S.ph[k]) placedAfter++;
-  const hi = dur - D + off - placedAfter * D;
+  const hi = turnHi(i);
   pushHistory();
   S.turns[i] = clamp(t, lo, Math.max(lo, hi)); S.ph[i] = false;
   let prev = S.turns[i];
@@ -1514,13 +1513,18 @@ function trimLimitsFor(vs, ve) {
   return { startMax, endMin };
 }
 const trimLimits = () => trimLimitsFor(S.vStart, vEnd());
+/* Latest time turn i may sit without pushing placed turns past the end of the video. */
+function turnHi(i) {
+  const D = turnGap();
+  let placedAfter = 0;
+  for (let k = i + 1; k < S.turns.length; k++) if (!S.ph[k]) placedAfter++;
+  return vEnd() - D + refOffset() - placedAfter * D;
+}
 /* Where the grabbed handle may go: the others give way, so only the video's ends stop it (room is kept for placed turns ahead of it). */
 function clampTurn(i, t) {
-  const D = turnGap(), off = refOffset(), dur = vEnd(), n = S.turns.length;
-  let placedAfter = 0;
-  for (let k = i + 1; k < n; k++) if (!S.ph[k]) placedAfter++;
+  const D = turnGap();
   const lo = turnMin() + i * D;
-  let hi = dur - D + off - placedAfter * D;
+  let hi = turnHi(i);
   if (hi < lo) hi = lo;
   return clamp(t, lo, hi);
 }
@@ -1543,10 +1547,8 @@ function nudgeTurns(base, i, t) {
 }
 /* The group moves rigidly by delta, kept inside the video; the turns outside it give way at the least gap (the ones between group members too). */
 function clampGroupDelta(base, idx, delta) {
-  const D = turnGap(), off = refOffset(), n = base.length, a = idx[0], z = idx[idx.length - 1];
-  let placedAfter = 0;
-  for (let k = z + 1; k < n; k++) if (!S.ph[k]) placedAfter++;
-  const lo = turnMin() + a * D - base[a], hi = vEnd() - D + off - placedAfter * D - base[z];
+  const D = turnGap(), a = idx[0], z = idx[idx.length - 1];
+  const lo = turnMin() + a * D - base[a], hi = turnHi(z) - base[z];
   return clamp(delta, lo, Math.max(lo, hi));
 }
 function nudgeGroup(base, idx, delta) {

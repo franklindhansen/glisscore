@@ -1038,17 +1038,17 @@ function sheetPaper(key) {
 const SYS_KEEP = 3, SYS_KEEP_PX = 48e6, SYS_PAGES = new Map(), SYS_DRAWING = new Map();
 function sysPagesClear() { SYS_PAGES.forEach(e => { e.cv.width = e.cv.height = 0; }); SYS_PAGES.clear(); SYS_DRAWING.clear(); }
 async function sysPageDraw(idx, s) {
-  let sl = S.pdf.slots[idx];
-  if (S.pdf.wm && S.pdf.wm.on && S.pdf.wm.musicOnly && !sl.nw && slotHasMusic(sl) === null) {
-    await detectSlotMusic(sl, idx);
-    sl = S.pdf && S.pdf.slots[idx]; if (!sl) return null;
-  }
-  const geo = sysLook(sl), gen = S.pdf.gen || 0, e = SYS_PAGES.get(sl.src);
+  if (!S.pdf || !S.pdf.slots[idx]) return null;
+  const gen = S.pdf.gen || 0;
+  const wm = await ensureSlotWm(idx);
+  if (!S.pdf || (S.pdf.gen || 0) !== gen || !S.pdf.slots[idx]) return null;
+  const sl = S.pdf.slots[idx];
+  const geo = sysLook(sl), e = SYS_PAGES.get(sl.src);
   if (e && e.geo === geo && e.gen === gen && e.s >= s * 0.999 && e.s <= s * 1.6) { SYS_PAGES.delete(sl.src); SYS_PAGES.set(sl.src, e); return e; }          // big enough to cut from, and not wastefully big
   const dk = sl.src + '|' + Math.round(s);
   if (SYS_DRAWING.has(dk)) return SYS_DRAWING.get(dk);
   const job = (async () => {
-    const pa = S.pdf.aspect, wm = wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null;          // the page as the other layouts draw it: the PDF Editor's edits and the watermark
+    const pa = S.pdf.aspect;          // the page as the other layouts draw it: the PDF Editor's edits and the watermark
     const W = Math.max(2, Math.round(pa * s)), cv = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));          // as wide as the score's page shape, in the page's own shape, as the finder read it
     const ent = { cv, s, geo, gen, paper: new Map() };
     if (S.pdf.gen === gen && sysLook(S.pdf.slots[idx] || sl) === geo) {

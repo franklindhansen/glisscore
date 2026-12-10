@@ -285,6 +285,59 @@ async function makeCoverAndMusicPdf() {
     roundTripMusic.st.wm && roundTripMusic.st.m0 === false && roundTripMusic.st.m1 === true && !roundTripMusic.st.w0 && roundTripMusic.st.w1 && roundTripMusic.busyImmediately && !roundTripMusic.afterStop,
     JSON.stringify(roundTripMusic));
 
+  // Verify System selector (selNeed) detects music before drawing when PDF_MUSIC is uncached
+  const selMusic = await p.evaluate(async () => {
+    closePdfEditor(false);
+    PDF_MUSIC.clear();
+    SEL.bmp = null; SEL.bmpIdx = -1; SEL.want = '';
+    selNeed(1, 400);
+    for (let i = 0; i < 60; i++) {
+      if (SEL.bmpIdx === 1 && SEL.bmp) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    return {
+      bmpIdx: SEL.bmpIdx,
+      m1: slotHasMusic(S.pdf.slots[1]),
+      lookMatch: SEL.bmpLook === sysLook(S.pdf.slots[1])
+    };
+  });
+  ok('System selector selNeed detects music for Music only watermark before caching bitmap', selMusic.bmpIdx === 1 && selMusic.m1 === true && selMusic.lookMatch, JSON.stringify(selMusic));
+
+  // Verify shared ensureSlotWm works across sysPageDraw and PageSource.render when uncached
+  const sharedWm = await p.evaluate(async () => {
+    PDF_MUSIC.clear(); SYS.byPage.clear(); sysPagesClear();
+    const ent = await sysPageDraw(1, 300);
+    const sysCached = PDF_MUSIC.get(pdfMusicKey(S.pdf.slots[1]));
+    PDF_MUSIC.clear(); SYS.byPage.clear();
+    const pgCv = await PageSource.render(1, 240, 340);
+    const psCached = PDF_MUSIC.get(pdfMusicKey(S.pdf.slots[1]));
+    PDF_MUSIC.clear(); SYS.byPage.clear();
+    const wmCover = await ensureSlotWm(0);
+    const wmMusic = await ensureSlotWm(1);
+    return {
+      entOk: !!(ent && ent.cv && ent.cv.width > 0),
+      sysCached,
+      pgOk: !!(pgCv && pgCv.width === 240 && pgCv.height === 340),
+      psCached,
+      wmCover,
+      wmMusic: !!(wmMusic && wmMusic.on && wmMusic.musicOnly)
+    };
+  });
+  ok('ensureSlotWm handles uncached Music only detection in sysPageDraw and PageSource.render',
+    sharedWm.entOk && sharedWm.sysCached === true && sharedWm.pgOk && sharedWm.psCached === true && sharedWm.wmCover === null && sharedWm.wmMusic,
+    JSON.stringify(sharedWm));
+
+  // Verify peHandleDrop clears PDF_MUSIC via pdfRenderCachesClear()
+  const dropClearsMusic = await p.evaluate(async (raw) => {
+    openPdfEditor();
+    await new Promise(r => setTimeout(r, 200));
+    PDF_MUSIC.set('sentinel-key', true);
+    const extra = new File([new Uint8Array(raw)], 'extra.pdf', { type: 'application/pdf' });
+    await peHandleDrop([extra]);
+    return { cleared: !PDF_MUSIC.has('sentinel-key'), files: PE.files.length };
+  }, Array.from(bytes));
+  ok('peHandleDrop clears PDF_MUSIC via pdfRenderCachesClear', dropClearsMusic.cleared && dropClearsMusic.files === 2, JSON.stringify(dropClearsMusic));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close();
 })();

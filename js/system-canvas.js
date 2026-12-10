@@ -232,10 +232,12 @@ function selNeed(idx, hpx) {
   if (SEL.bmpIdx === idx && SEL.bmpGen === gen && SEL.bmpLook === look && SEL.bmpH >= hpx) return;
   if (SEL.want === want) return; SEL.want = want;
   (async () => {          // the page as the video shows it, the PDF Editor's edits and all, in its own shape (as the finder read it)
-    const W = Math.max(2, Math.round(S.pdf.aspect * hpx)), wm = wmForSlot(S.pdf.wm, sl) ? Object.assign({}, S.pdf.wm) : null;
-    const c = await renderPdfPage(S.pdf.doc, sl.src, W, Math.max(2, Math.round(W / await sysShape(sl))), sl.rot || 0, wm, slotGeo(sl));
+    const wm = await ensureSlotWm(idx);
+    if (!S.pdf || (S.pdf.gen || 0) !== gen || SEL.want !== want) return;
+    const cur = S.pdf.slots[idx] || sl, W = Math.max(2, Math.round(S.pdf.aspect * hpx));
+    const c = await renderPdfPage(S.pdf.doc, cur.src, W, Math.max(2, Math.round(W / await sysShape(cur))), cur.rot || 0, wm, slotGeo(cur));
     if (SEL.want !== want) return;
-    SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.bmpLook = look; SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();
+    SEL.bmp = c; SEL.bmpIdx = idx; SEL.bmpH = hpx; SEL.bmpGen = gen; SEL.bmpLook = sysLook(cur); SEL.paper = null; SEL.want = ''; SEL.retry = ''; selPaint();
   })().catch(e => { console.warn('Selector page draw failed', e); if (SEL.want !== want) return; SEL.want = ''; if (SEL.retry !== want) { SEL.retry = want; setTimeout(selPaint, 300); } });          // one retry, so a failed draw never leaves the pane grey
 }
 /* The page, plain: it fills the pane (one gap, `--pic-inset`; the strips float over it), the same size for every page. Each Selection is outlined (the current one bright, the others faint) and numbered in reading order. */

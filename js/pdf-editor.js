@@ -593,7 +593,7 @@ async function peAdd(kind, file) {
     PE.undo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
     PE.redo.forEach(st => st.slots.forEach(s => { if (s && s.src >= oldEnd) s.src += added; }));
     S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, PE.files[0]); S.pdf.gen = (S.pdf.gen || 0) + 1;
-    VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear(); PE.asp = null;
+    pdfRenderCachesClear(); PE.asp = null;
     S.thumbs.splice(oldEnd, 0, ...new Array(added).fill(null)); makeThumbs(loadToken);
     pePush();
     const like = kind === 'blank' && nbSl ? nbSl : null;
@@ -639,7 +639,7 @@ async function peHandleDrop(files) {
       while (S.thumbs.length < off) S.thumbs.push(null);
     });
     S.pdf.files = PE.files.slice(); syncPdfPrimary(S.pdf, PE.files[0]); S.pdf.gen = (S.pdf.gen || 0) + 1;
-    VT.clear(); VTpending.clear(); PEA.cache.clear(); PE.asp = null;
+    pdfRenderCachesClear(); PE.asp = null;
     makeThumbs(loadToken);
     if (!PE.batch) peSetBatch(true); else peRender(true);
     const msg = added.length === 1 ? tx('pe.batch.added.one', { name: added[0].name }) : tx('pe.batch.added.many', { n: added.length });
@@ -665,7 +665,7 @@ function peAddSettle(keep) {
   S.pdf.files = b.files ? b.files.map(f => Object.assign({}, f)) : S.pdf.files;
   if (S.pdf.files && S.pdf.files.length) syncPdfPrimary(S.pdf, S.pdf.files[0]);
   else { S.pdf.file = b.file; S.pdf.doc = b.doc; S.pdf.n = b.n; }
-  S.pdf.gen = (b.gen || 0) + 1; S.thumbs = b.thumbs; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+  S.pdf.gen = (b.gen || 0) + 1; S.thumbs = b.thumbs; pdfRenderCachesClear();
 }
 /* ---- Crop margins, Split spreads, Straighten: they look at the pages (on this device) and set each page's crop or tilt ---- */
 let peRunId = 0;
@@ -1185,7 +1185,7 @@ async function peApply() {
       d.slots.forEach(s => { if (s) s.src = moveTo(s.src); });
       const nt = new Array(off).fill(null);
       (S.thumbs || []).forEach((t, i) => { if (!t) return; const h = pdfFileOf(i, PE.files); if (h && newOff.has(h.file.id)) nt[newOff.get(h.file.id) + h.local] = t; });
-      S.thumbs = nt; S.pdf.gen = (S.pdf.gen || 0) + 1; VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+      S.thumbs = nt; S.pdf.gen = (S.pdf.gen || 0) + 1; pdfRenderCachesClear();
     }
     PE.files = nextFiles;
     S.pdf.files = nextFiles.map(f => Object.assign({}, f));

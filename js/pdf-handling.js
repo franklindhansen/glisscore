@@ -297,7 +297,7 @@ function applySnapIn(h) {
     S.pdf.files = snapFiles.map(f => Object.assign({}, f));
     syncPdfPrimary(S.pdf, S.pdf.files[0]);
     S.pdf.gen = (S.pdf.gen || 0) + 1;
-    VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+    pdfRenderCachesClear();
   }
   if (h.pdf && S.pdf && (filesChanged || recipeSig(h.pdf) !== recipeSig(recipeOf()))) { if (h.sp && sysOn()) S.spreads = h.sp; setRecipe(h.pdf); S.spreads = buildSpreads(); setChips(); }       // the pages come back too
   if (filesChanged && S.thumbs && S.thumbs.slice(0, THUMB_EAGER_CAP).some(t => !t)) makeThumbs(loadToken);
@@ -781,13 +781,11 @@ const PageSource = {
   async render(idx, w, h) {
     const sl = S.pdf && S.pdf.slots[idx]; if (!sl) throw new Error('no such page');
     const doc = S.pdf.doc, gen = S.pdf.gen || 0;
-    if (S.pdf.wm && S.pdf.wm.on && S.pdf.wm.musicOnly && !sl.nw && slotHasMusic(sl) === null) {
-      await detectSlotMusic(sl, idx);
-      if (!S.pdf || S.pdf.doc !== doc || (S.pdf.gen || 0) !== gen) throw new Error('stale pdf');
-    }
+    const wm = await ensureSlotWm(idx);
+    if (!S.pdf || S.pdf.doc !== doc || (S.pdf.gen || 0) !== gen) throw new Error('stale pdf');
     return new Promise((res, rej) => {
       const cur = S.pdf && S.pdf.slots[idx]; if (!cur || S.pdf.doc !== doc) { rej(new Error('no such page')); return; }
-      this.q.push({ geo: slotGeo(cur), src: cur.src, rot: cur.rot || 0, wm: wmForSlot(S.pdf.wm, cur) ? Object.assign({}, S.pdf.wm) : null, w, h, res, rej, doc }); this.pump();
+      this.q.push({ geo: slotGeo(cur), src: cur.src, rot: cur.rot || 0, wm, w, h, res, rej, doc }); this.pump();
     });
   },
   pump() {
@@ -828,6 +826,18 @@ function wmForSlot(wm, sl) {
     if (!m) return null;
   }
   return wm;
+}
+/* Resolve the watermark object for slot idx, awaiting on-demand music detection when Music only is uncached */
+async function ensureSlotWm(idx) {
+  const sl = S.pdf && S.pdf.slots && S.pdf.slots[idx], wm = S.pdf && S.pdf.wm;
+  if (!sl || !wm || !wm.on || !(wm.text || '').trim() || sl.nw) return null;
+  if (wm.musicOnly && slotHasMusic(sl) === null) {
+    const doc = S.pdf.doc, gen = S.pdf.gen || 0;
+    await detectSlotMusic(sl, idx);
+    if (!S.pdf || S.pdf.doc !== doc || (S.pdf.gen || 0) !== gen) return null;
+  }
+  const cur = S.pdf && S.pdf.slots && S.pdf.slots[idx];
+  return wmForSlot(S.pdf && S.pdf.wm, cur) ? Object.assign({}, S.pdf.wm) : null;
 }
 /* Dim regions: boxes on a page, each [x0, y0, x1, y1] as fractions of the page as the file draws it (before the page's own turn and before the crop), so they stay put when either changes */
 const dimKey = s => s && s.dim && s.dim.length ? s.dim.map(b => b.map(v => Math.round(v * 10000)).join(',')).join(';') : '';
@@ -927,8 +937,9 @@ function drawWatermark(ctx, wm, x0, y0, pw, ph) {
 const VT = new Map(), VTpending = new Set();
 /* every PDF gets a number of its own, and everything remembered about the one before (page pictures, scans, shapes, frames) is dropped when another PDF is opened or removed */
 let PDF_GEN = 0;
+function pdfRenderCachesClear() { VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear(); }
 function pdfCachesReset() {
-  VT.clear(); VTpending.clear(); PEA.cache.clear(); PDF_MUSIC.clear();
+  pdfRenderCachesClear();
   while (THUMB_QUEUE.length) { const j = THUMB_QUEUE.shift(); THUMB_PENDING.delete(j.key); j.resolve(); }
   THUMB_PENDING.clear();
   if (typeof PE !== 'undefined') { PE.asp = null; PE.cropScans && PE.cropScans.clear(); PE.raw && PE.raw.clear(); PE.full && PE.full.clear(); PE.rawOne = null; PE.posWas && PE.posWas.clear(); }
@@ -1259,10 +1270,10 @@ async function loadPdf(fileOrFiles) {
       (async () => {
         for (const idx of S.pdf.keep) {
           if (!S.pdf || S.pdf.gen !== gen) return;
-          const sl = S.pdf.slots[idx];
-          if (sl && !sl.nw && slotHasMusic(sl) === null) {
-            await detectSlotMusic(sl, idx);
-            if (!S.pdf || S.pdf.gen !== gen) return;
+          const sl = S.pdf.slots[idx], had = sl ? slotHasMusic(sl) : false;
+          await ensureSlotWm(idx);
+          if (!S.pdf || S.pdf.gen !== gen) return;
+          if (had === null && slotHasMusic(S.pdf.slots[idx]) !== null) {
             previewR && previewR.clearTextures();
             TL.staticDirty = true; stageDirty = true;
             if (typeof selSync === 'function') selSync();

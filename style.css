@@ -2059,8 +2059,8 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-phead{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-field);padding:var(--gap-set) var(--ae-side)}
 .pe-g{display:flex;flex-direction:column;align-items:flex-start;gap:var(--gap-head);min-width:0}          /* a name is trimmed to its letters (in a card or a settings row), so the control under it sits --gap-head below them: the same space you see under a name in the video panel, where the line's own room under the letters makes up the rest */
 .pe-g>.t-lbl{font-size:var(--type-body);color:var(--muted);line-height:var(--line-s)}          /* a setting's name: the same look as a slider's name (.field label), as in the video panel; small capitals are only for a card's title */
-.pe-cards .seg{height:var(--h-s)}
-.pe-cards .seg label{display:flex;align-items:center;justify-content:center;padding:0 var(--gap-head)}
+:is(.pe-cards,.pe-batch-cards) .seg{height:var(--h-s)}
+:is(.pe-cards,.pe-batch-cards) .seg label{display:flex;align-items:center;justify-content:center;padding:0 var(--gap-head)}
 .pe-acts{display:flex;align-items:center;justify-content:flex-end;gap:var(--gap-head);flex:none;margin-left:auto}
 .pe-lone{justify-content:flex-end}
 .pe-inl{display:flex;align-items:center;gap:var(--gap-head);height:var(--h-s);font-size:var(--type-body);color:var(--muted)}
@@ -2282,30 +2282,24 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 .pe-wm-row .field{margin-bottom:0;min-width:0}
 .pe-wm-row .pe-sw{height:var(--sw-h);justify-content:space-between;min-width:0;white-space:nowrap}
 @container wmcard (max-width:244px){.pe-wm-row{grid-template-columns:minmax(0,1fr);gap:var(--gap-set)}}
-.pe-cards[hidden],.pe-batch-cards[hidden]{display:none}
-.pe-batch-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-card);padding:var(--gap-set) var(--ae-side)}
-.pe-batch-cards .ae-card{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:var(--gap-set);min-width:0}
-.pe-batch-cards .seg{height:var(--h-s)}
-.pe-batch-cards .seg label{display:flex;align-items:center;justify-content:center;padding:0 var(--gap-head);white-space:nowrap}
-.pe-batch-cards input[type=text],.pe-batch-cards select{width:100%;height:var(--h-s);padding-block:0}
-.pe-batch-cards .pe-g{align-items:stretch}
+:is(.pe-cards,.pe-batch-cards)[hidden]{display:none}
 .pe-card-prot-perm{container:protcard/inline-size}
 .pe-card-prot-perm.dim{opacity:var(--inactive);pointer-events:none}
 .pe-prot-pws{display:flex;flex-direction:column;gap:var(--gap-set);min-width:0}
 .pe-prot-pws .pe-g[hidden]{display:none}
 .pe-prot-pws .pw-line input{height:var(--h-s);font-size:var(--type-body)}
 .pe-prot-pws .pw-eye{height:var(--h-s)}
-.pe-card-prot-perm select{width:100%;height:var(--h-s);padding-block:0}
 .pe-prot-sws{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-field);min-width:0}
 .pe-prot-sws .pe-sw{justify-content:space-between;min-width:0;white-space:nowrap}
 @container protcard (max-width:320px){.pe-prot-sws{grid-template-columns:minmax(0,1fr);gap:var(--gap-set)}}
-.pe-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-card);padding:var(--gap-set) var(--ae-side)}
-.pe-cards .ae-card{display:flex;align-items:center;gap:var(--gap-head);min-width:0}
-.pe-cards .pe-card-text,.pe-cards .pe-card-dir,.pe-protcards .ae-card{flex-direction:column;align-items:stretch;justify-content:space-between;gap:var(--gap-set)}
-.pe-cards .pe-g,.pe-card-dir .pe-dir{align-items:stretch}
+.pe-cards,.pe-batch-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap-card);padding:var(--gap-set) var(--ae-side)}
+:is(.pe-cards,.pe-batch-cards) .ae-card{display:flex;align-items:center;gap:var(--gap-head);min-width:0}
+.pe-cards .pe-card-text,.pe-cards .pe-card-dir,.pe-protcards .ae-card,.pe-batch-cards .ae-card{flex-direction:column;align-items:stretch;justify-content:space-between;gap:var(--gap-set)}
+.pe-batch-cards .ae-card{justify-content:center}
+:is(.pe-cards,.pe-batch-cards) .pe-g,.pe-card-dir .pe-dir{align-items:stretch}
 .pe-cards .pe-card-set{flex-direction:column;align-items:stretch;justify-content:center}          /* Clean, Crop, and Arrange: one setting per card, its name over its control, the control as wide as the card, so the two cards match */
 .pe-card-set .seg label{white-space:nowrap}
-.pe-card-set select{width:100%;height:var(--h-s);padding-block:0}
+:is(.pe-cards,.pe-batch-cards) select,.pe-batch-cards input[type=text]{width:100%;height:var(--h-s);padding-block:0}
 .pe-cards .pe-card-crop{justify-content:space-between;gap:calc(var(--gap-field) + var(--gap-set))}          /* Margin and Keep frame on one center line with a wide gap */
 .pe-card-crop .pe-inl{flex:1 1 auto;min-width:0}
 .pe-card-crop .pe-sw{flex:none;white-space:nowrap}
@@ -2357,7 +2351,7 @@ input.switch:disabled{cursor:progress;opacity:var(--inactive)}
 @container pedlg (max-width:488px){
   #pdfDlg .pe-sub,#pdfDlg .ed-lead{display:none}
   #pdfDlg .pe-phead:not(:has(.pe-status:not([hidden]))):not(:has(.pe-acts>.btn:not([hidden]))),#pdfDlg .pe-phead:not(:has(.pe-status:not([hidden]))):not(:has(.pe-acts>.btn:not([hidden])))+.ae-rule{display:none}}          /* with its line and its button gone, a head with nothing left in it goes too */          /* as in the Audio Editor at this width: a tool's one-line description and the window's subtitle give way (a warning stays) */
-@container pedlg (max-width:512px){.pe-cards,.pe-batch-cards{grid-template-columns:minmax(0,1fr)}.pe-cards .ae-card>.pe-g,.pe-batch-cards .ae-card>.pe-g{width:100%}.pe-cards .seg label,.pe-batch-cards .seg label{padding-inline:var(--gap-label)}}          /* Watermark's two cards stack once three choices side by side would no longer fit their words in half the width */
+@container pedlg (max-width:512px){.pe-cards,.pe-batch-cards{grid-template-columns:minmax(0,1fr)}:is(.pe-cards,.pe-batch-cards) .ae-card>.pe-g{width:100%}:is(.pe-cards,.pe-batch-cards) .seg label{padding-inline:var(--gap-label)}}          /* Watermark's two cards stack once three choices side by side would no longer fit their words in half the width */
 @container pedlg (max-width:288px){.pe-bar{padding-right:var(--gap-label)}.pe-bar .pe-pages{width:calc(var(--h-s) * 2.6);margin:0 0 0 var(--gap-label);padding:0 var(--gap-head)}.pe-bar .btn.small{padding-left:var(--gap-head);padding-right:var(--gap-head)}.pe-bar .btn-group .vsep{margin:0 var(--gap-sub)}}
 
 .pe-lvl{position:absolute;left:var(--gap-tight);bottom:var(--gap-tight);max-width:calc(100% - 2 * var(--gap-tight));box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--gap-sub) var(--tab-py);border-radius:999px;background:var(--accent);color:var(--on-dark);font-size:var(--scale-fs);font-weight:600;--lh:1.4;box-shadow:var(--chip-shadow);opacity:0;transform:translateY(var(--ae-lift-sm)) scale(.9);transition:opacity var(--ae-ms) var(--ease-ui),transform var(--t-press) var(--spring-press);pointer-events:none}
